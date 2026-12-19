@@ -71,7 +71,15 @@ Drück **2** und starte das Triebwerk. Der Punkt in der Brennkammer zeigt bei vo
 
 Bewege die Maus im Schnitt vom Verdichter durch die Brennkammer. Mit einem Klick hältst du den Punkt fest. Dreh das Modell. Der Punkt bleibt an derselben Stelle im Luftkanal, weil [probe.h](src/probe.h) die Position im Modell bestimmt. Erst beim Zeichnen rechnet das Programm sie in Bildschirmkoordinaten um.
 
-[measure.cpp](src/measure.cpp) berechnet die Geschwindigkeit aus dem Massenstrom und der Fläche, durch die das Gas strömt. Die angezeigte Kraft gilt für eine kleine Probefläche von 1 cm². Bei einem angenommenen Widerstandsbeiwert von 1 reichen 10.000 Pascal Staudruck für 1 Newton.
+## Wie viel Kraft braucht es, um eine Fläche festzuhalten?
+
+Drück **4** für die Kräfteansicht. Klicke den Messpunkt am Verdichter an und warte, bis das Triebwerk mit voller Drehzahl läuft. Mit **A** wechselst du zwischen 1, 5 und 10 cm². Bei zehnfacher Fläche steigt die Kraft von rund 0,077 auf 0,771 Newton.
+
+![Kraft und Gegenkraft an der Messfläche im Verdichter](docs/forces.png)
+
+Orange zeigt, wie die Luft gegen die Fläche drückt. Blau zeigt, wie stark du gegenhalten musst. Die Pfeile drehen sich mit dem Modell. Ihre Länge ist logarithmisch skaliert, damit du auch kleine Kräfte siehst.
+
+In [measure.cpp](src/measure.cpp) rechnet `loadForce` die Fläche von Quadratzentimetern in Quadratmeter um und multipliziert sie mit dem Staudruck. Wir nehmen einen Widerstandsbeiwert von 1 an. Die Rechnung gilt für die Messfläche. Für die Belastung einer echten Schaufel bräuchten wir die Druckverteilung auf beiden Seiten.
 
 ## Was bedeutet die Staubmenge?
 

@@ -21,6 +21,7 @@ public:
     Engine engine;
     View view;
     std::optional<Spot> pinned;
+    int areaCm2 = 1;
 
 private:
     Turbofan model;
@@ -40,6 +41,7 @@ private:
     void readout(Vector2 point, Measurement reading, const std::array<Vector2, StationCount>& points, int bottom);
     void meter(Spot spot, Measurement reading, Vector2 mouse);
     void airflow(Spot spot);
+    void forcePanel(const Input& input, double dynamicPressure);
     void chart(const Profile& values, int selected);
     void resetCamera();
     void rotateCamera(const Input& input, int bottom);

@@ -29,6 +29,10 @@ int main() {
         auto key = [&](int code) { frame({{}, {}, false, code}); };
 
         frame({}, "ready.png");
+        key(KEY_FOUR);
+        check(panel.view.mode == Mode::Forces && panel.view.cut, "Force shortcut");
+        frame({}, "force-off.png");
+        key(KEY_ONE);
         click({88, 40});
         check(panel.engine.running, "Start button");
         for (int i = 0; i < 240; ++i) panel.engine.advance(1. / 60);
@@ -86,6 +90,34 @@ int main() {
         check(!panel.pinned, "Closed casing hides the probes");
         frame({}, "closed.png");
 
+        // die messfläche bleibt beim drehen am gewählten ort
+        click({465, 570});
+        check(panel.view.mode == Mode::Forces && panel.view.cut, "Force tab opens the cutaway");
+        key(KEY_C);
+        check(panel.view.cut, "Forces require the cutaway");
+        camera = cameraFor(panel.view, 66, 548);
+        click(GetWorldToScreen(marker(Compressor).position, camera));
+        check(panel.pinned && panel.pinned->part == Compressor, "Force probe at compressor");
+        check(panel.areaCm2 == 1, "Initial area");
+        frame({}, "force-one.png");
+        click({285, 665});
+        check(panel.areaCm2 == 5 && panel.pinned, "Second area button");
+        key(KEY_A);
+        check(panel.areaCm2 == 10 && panel.pinned, "Next area");
+        frame({}, "force-ten.png");
+        for (int i = 0; i < 10; ++i) key(KEY_RIGHT);
+        key(KEY_UP);
+        key(KEY_UP);
+        check(panel.pinned && panel.pinned->part == Compressor, "Keep probe on rotation");
+        frame({}, "force-rotated.png");
+        key(KEY_A);
+        check(panel.areaCm2 == 1, "Wrap area selection");
+        key(KEY_F4);
+        click({370, 666});
+        check(panel.view.part == Combustor && panel.areaCm2 == 10 && !panel.pinned, "Isolated force");
+        frame({}, "force-isolated.png");
+        key(KEY_ONE);
+
         const float parts[] = {70, 166, 263, 390, 500, 600};
         for (int i = 0; i < StationCount; ++i) {
             click({parts[i], 614});
@@ -139,6 +171,8 @@ int main() {
             check(panel.pinned && panel.pinned->part == i, "Small rotated probe");
         }
         frame({}, "small-rotated.png");
+        key(KEY_FOUR);
+        frame({}, "small-force.png");
     }
     CloseWindow();
 }

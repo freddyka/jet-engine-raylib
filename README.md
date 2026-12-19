@@ -15,7 +15,8 @@ Press **Space** to start and drag to rotate. Choose **Total temperature** and cl
 | Control | Action |
 | --- | --- |
 | Space | Start or shut down |
-| 1 / 2 / 3 | Airflow / total temperature / total pressure |
+| 1 / 2 / 3 / 4 | Airflow / total temperature / total pressure / forces |
+| A in Forces | Cycle through test areas of 1, 5 and 10 cm² |
 | Drag or arrow keys | Rotate |
 | C / Home | Toggle the cutaway / reset the camera |
 | F1 | Return to the full engine |
@@ -24,6 +25,14 @@ Press **Space** to start and drag to rotate. Choose **Total temperature** and cl
 | Dust slider | Set inlet concentration and check the dust reaching the compressor |
 
 Hover over a gas passage to read local values. Click to hold the point while you rotate the cutaway. A marker samples the middle of a component. A bar on the chart samples its outlet. Those readings can differ even at steady speed.
+
+## Try the force experiment
+
+Start the engine and choose **Forces**. In the full cutaway, select the compressor marker. At full speed, switching from **1 cm²** to **10 cm²** increases the estimated drag from **0.077 N** to **0.771 N**. The orange arrow shows the air pushing downstream. The blue arrow shows the force needed to hold the surface still. Both act on the same surface, so their sum is zero.
+
+![Forces at the compressor with a 10 cm² test surface](docs/forces.png)
+
+Try a different point. The arrows follow the engine axis as you rotate the model. Their lengths use a logarithmic scale and stop at the edge of the view. Compare the readings in newtons for the actual ratio.
 
 ## Build on Windows
 
@@ -88,7 +97,7 @@ The equations follow NASA Glenn's notes on [compression](https://www.grc.nasa.go
 
 ## Reading the numbers
 
-[measure.cpp](src/measure.cpp) estimates speed from annular area, total pressure, total temperature and [subsonic mass flow](https://www.grc.nasa.gov/www/k-12/airplane/mflchk508.html). One model unit represents 0.5 m. At full speed, 200 kg/s enters the inlet and 20 kg/s passes through the core. The reference force is [dynamic pressure](https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/dynamic-pressure-2/) times 1 cm², assuming a drag coefficient of one. A real blade load requires the pressure distribution on the moving blade.
+[measure.cpp](src/measure.cpp) estimates speed from annular area, total pressure, total temperature and [subsonic mass flow](https://www.grc.nasa.gov/www/k-12/airplane/mflchk508.html). One model unit represents 0.5 m. At full speed, 200 kg/s enters the inlet and 20 kg/s passes through the core. The [drag equation](https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/drag-equation/) gives the force on a small test surface perpendicular to the flow. We assume a drag coefficient of one and multiply dynamic pressure in pascals by area in square metres. This estimate excludes engine thrust and blade loads.
 
 The dust estimate assumes a constant inlet density of 1.225 kg/m³ and a uniform mixture. The display reports the mass carried through the duct. How much sand hits a blade and how fast it strikes also affect [erosion](https://ntrs.nasa.gov/citations/19830008015).
 

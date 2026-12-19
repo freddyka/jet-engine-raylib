@@ -260,8 +260,45 @@ std::optional<Spot> locateCore(Ray ray, int part) {
     return Spot{nearest.point, false, partAt(nearest.point.x, part)};
 }
 
+// der helle rand trennt die pfeile von den dunklen schaufeln
+static void drawArrow(Vector2 start, Vector2 axis, float length, float size, Color color) {
+    Vector2 normal{-axis.y, axis.x};
+    Vector2 tip = start + axis * length;
+    Vector2 base = tip - axis * (14 * size);
+    for (float pad : {2.f * size, 0.f}) {
+        Color paint = pad > 0 ? WHITE : color;
+        Vector2 side = normal * (9 * size + 2 * pad);
+        DrawLineEx(start, base + axis * size, 7 * size + 2 * pad, paint);
+        DrawTriangle(tip + axis * (2 * pad), base - axis * pad - side, base - axis * pad + side, paint);
+    }
+}
+
+void drawForces(const Camera3D& camera, Spot spot, double force, int top, int bottom) {
+    if (force < 0.0005) return;
+    Vector2 point = GetWorldToScreen(spot.position, camera);
+    // die luft strömt im modell entlang der x-achse
+    Vector2 end = GetWorldToScreen(spot.position + Vector3{1, 0, 0}, camera);
+    Vector2 axis = Vector2Normalize(end - point);
+    float width = GetScreenWidth();
+    float size = std::clamp(width / 950.f, 0.72f, 1.5f);
+    // beide spitzen bleiben im bild, auch bei schräger ansicht
+    float spaceX = std::min(point.x, width - point.x);
+    float spaceY = std::min(point.y - top, bottom - point.y);
+    float room = std::min(width * 0.21f, spaceX - 5 * size);
+    if (std::abs(axis.y) > 0.01f)
+        room = std::min(room, (spaceY - 12 * size) / std::abs(axis.y));
+    if (room <= 0) return;
+    // kleine kräfte vergrößern und große bei wenig platz stauchen
+    float scale = std::log1p(float(force) * 10);
+    float minimum = std::min(23 * size, room * 0.6f);
+    float length = minimum + (room - minimum) * scale / (scale + 4);
+    size = std::min(size, length / 23);
+    drawArrow(point, axis, length, size, dragColor);
+    drawArrow(point, axis * -1.f, length, size, holdingColor);
+}
+
 void drawFlow(const Engine& engine, const View& view) {
-    if (view.mode == Mode::Airflow) {
+    if (view.mode == Mode::Airflow || view.mode == Mode::Forces) {
         drawTrails(engine, view);
         return;
     }

@@ -4,7 +4,7 @@
 #include <raylib.h>
 #include <array>
 
-enum class Mode { Airflow, Temperature, Pressure };
+enum class Mode { Airflow, Temperature, Pressure, Forces };
 
 struct View {
     Mode mode = Mode::Airflow;

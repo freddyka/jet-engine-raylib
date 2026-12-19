@@ -12,11 +12,26 @@
   <canvas id="canvas" aria-label="Turbofan cutaway" tabindex="0"></canvas>
   <section hidden>
     <button id="start">Start</button>
-    <button id="cut">Cutaway</button>
-    <select aria-label="Mode"><option>Airflow</option><option>Temperature</option><option>Pressure</option></select>
+    <button id="cut" aria-pressed="true">Cutaway</button>
+    <select aria-label="Mode"><option>Airflow</option><option>Temperature</option><option>Pressure</option><option>Forces</option></select>
     <select aria-label="Component"><option>Full engine</option><option>Fan</option><option>Compressor</option><option>Combustor</option><option>Turbine</option><option>Nozzle</option></select>
     <label>Dust <input type="range" min="0" max="100" step="5" value="0"> mg/m³</label>
-    <output>Drag to rotate. Move over the flow to measure.</output>
+    <button id="release" hidden>Release probe</button>
+    <div id="forces" hidden>
+      <div role="group" aria-label="Test area">
+        <strong>Test area</strong>
+        <button value="1" aria-pressed="true">1 cm²</button>
+        <button value="5" aria-pressed="false">5 cm²</button>
+        <button value="10" aria-pressed="false">10 cm²</button>
+      </div>
+      <span class="hold">Holding force</span>
+      <span class="drag">Air force</span>
+    </div>
+    <output aria-live="off"></output>
+    <p id="explanation" hidden>The air pushes the test surface towards the nozzle. An equal force holds it in place.
+      With a drag coefficient of 1, each force equals dynamic pressure × area.
+      This estimate excludes blade loads and engine thrust.</p>
+    <p>Drag to rotate. Select a point in the flow to pin a reading.</p>
   </section>
 </body>
 </html>

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 
 void expect(bool ok, const char* message) {
     if (!ok) {
@@ -72,11 +73,20 @@ void checkReadings() {
     expect(std::abs(inner.velocity - 20.237) < 0.001, "Compressor velocity");
     expect(std::abs(inner.dynamicPressure - 771.29) < 0.02, "Dynamic pressure in Pa");
     expect(std::abs(inner.force - 0.07713) < 0.00001, "Force on one square centimetre");
+    expect(std::abs(loadForce(inner.dynamicPressure, 5) - 0.385645) < 0.00002, "Force on 5 cm2");
+    expect(std::abs(loadForce(inner.dynamicPressure, 10) - inner.force * 10) < 1e-8, "Area scales force");
+    engine.running = false;
+    for (int step = 0; step < 60; ++step) engine.advance(0.1);
+    auto stopped = measure(engine, marker(Compressor));
+    expect(loadForce(stopped.dynamicPressure, 10) == 0, "Forces vanish after shutdown");
 }
 
 int main() {
     checkProbes();
     checkReadings();
+    expect(loadForce(2000, 5) == 1, "Pa and cm2 to newtons");
+    expect(loadForce(2000, -1) == 0, "Negative area");
+    expect(loadForce(std::numeric_limits<double>::quiet_NaN(), 10) == 0, "Invalid pressure");
     expect(dustExposure(100, 0, 60).inletGrams == 0, "Dust at rest");
     expect(dustExposure(0, 1, 60).inletGrams == 0, "Dust in clean air");
     auto dust = dustExposure(50, 1, 1);

@@ -11,6 +11,8 @@ Engine engine;
 View view;
 Camera3D camera;
 std::unique_ptr<Turbofan> model;
+std::optional<Spot> probeSpot;
+double probeArea = 1;
 
 bool init(int width, int height) {
     SetTraceLogLevel(LOG_WARNING);
@@ -26,12 +28,18 @@ void resize(int width, int height) {
 }
 
 void configure(int mode, int part, bool cut, int dust, float yaw, float pitch) {
-    view.mode = Mode(std::clamp(mode, 0, 2));
+    view.mode = Mode(std::clamp(mode, 0, int(Mode::Forces)));
     view.part = std::clamp(part, 0, int(Nozzle));
-    view.cut = cut;
+    view.cut = cut || view.mode == Mode::Forces;
     view.dust = std::clamp(dust, 0, 100);
-    view.yaw = cut ? std::clamp(yaw, -1.18f, 1.18f) : yaw;
+    view.yaw = view.cut ? std::clamp(yaw, -1.18f, 1.18f) : yaw;
     view.pitch = std::clamp(pitch, -0.265f, 0.265f);
+}
+
+void setProbe(float x, float y, float z, bool bypass, int part, double areaCm2) {
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || part < Inlet || part > Nozzle) return;
+    probeSpot = {{x, y, z}, bypass, part};
+    probeArea = areaCm2;
 }
 
 // die webseite steuert die bildrate. das triebwerk läuft wie in der windows-app.
@@ -46,6 +54,10 @@ val frame(double seconds, bool running, bool reduced) {
     BeginMode3D(camera);
     model->draw(engine, view, camera);
     EndMode3D();
+    if (view.mode == Mode::Forces && probeSpot) {
+        auto reading = measure(engine, *probeSpot);
+        drawForces(camera, *probeSpot, loadForce(reading.dynamicPressure, probeArea), 0, GetScreenHeight());
+    }
     EndDrawing();
 
     val state = val::object();
@@ -123,6 +135,8 @@ EMSCRIPTEN_BINDINGS(turbofan) {
     emscripten::function("initLab", &init);
     emscripten::function("resizeLab", &resize);
     emscripten::function("configure", &configure);
+    emscripten::function("setProbe", &setProbe);
+    emscripten::function("loadForce", &loadForce);
     emscripten::function("frame", &frame);
     emscripten::function("profile", &profile);
     emscripten::function("probe", &probe);

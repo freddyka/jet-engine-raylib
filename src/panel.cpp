@@ -24,7 +24,7 @@ struct Tab {
     float x;
 };
 
-constexpr Tab modes[] = {{"Airflow", 30}, {"Total temperature", 118}, {"Total pressure", 289}};
+constexpr Tab modes[] = {{"Airflow", 30}, {"Total temperature", 118}, {"Total pressure", 289}, {"Forces", 438}};
 constexpr Tab parts[] = {{"Full engine", 30}, {"Fan", 151},     {"Compressor", 211},
                          {"Combustor", 344},  {"Turbine", 473}, {"Nozzle", 569}};
 
@@ -124,6 +124,7 @@ void Panel::selectTab(const Input& input) {
         if (input.key == KEY_ONE + i || clickedTab(input, font, modes[i], y)) {
             view.mode = static_cast<Mode>(i);
             if (!view.cut) pinned.reset();
+            if (view.mode == Mode::Forces) view.cut = true;
         }
     }
     for (int i = 0; i < StationCount; ++i) {
@@ -190,7 +191,7 @@ void Panel::toolbar(const Input& input) {
     if (input.key == KEY_SPACE || (input.pressed && overStart)) {
         engine.running = !engine.running;
     }
-    if (input.key == KEY_C || (input.pressed && overCut)) {
+    if (view.mode != Mode::Forces && (input.key == KEY_C || (input.pressed && overCut))) {
         view.cut = !view.cut;
         pinned.reset();
         resetCamera();
@@ -208,15 +209,19 @@ void Panel::toolbar(const Input& input) {
         DrawTriangle({margin + 24, 34}, {margin + 24, 50}, {margin + 37, 42}, ink);
     label(engine.running ? "Stop" : "Start", margin + 70, 31, 20, ink, true);
 
-    Color text = view.cut && !overCut ? WHITE : ink;
-    Color background = view.cut ? ink : paper;
-    DrawRectangleRec(cut, overCut ? hover : background);
-    DrawRectangleLinesEx(cut, 1, ink);
-    DrawCircleLines(int(cut.x) + 21, 42, 9, text);
-    DrawLineEx({cut.x + 21, 33}, {cut.x + 21, 51}, 2, text);
-    DrawLineEx({cut.x + 13, 37}, {cut.x + 21, 45}, 2, text);
-    const char* title = view.cut || view.mode == Mode::Airflow ? "Cutaway" : "Core";
-    label(title, cut.x + 68, 31, 18, text, true);
+    if (view.mode != Mode::Forces) {
+        Color text = view.cut && !overCut ? WHITE : ink;
+        Color background = view.cut ? ink : paper;
+        DrawRectangleRec(cut, overCut ? hover : background);
+        DrawRectangleLinesEx(cut, 1, ink);
+        DrawCircleLines(int(cut.x) + 21, 42, 9, text);
+        DrawLineEx({cut.x + 21, 33}, {cut.x + 21, 51}, 2, text);
+        DrawLineEx({cut.x + 13, 37}, {cut.x + 21, 45}, 2, text);
+        const char* title = view.cut || view.mode == Mode::Airflow ? "Cutaway" : "Core";
+        label(title, cut.x + 68, 31, 18, text, true);
+    } else {
+        label("Click in the flow to pin the probe.", width - 346, 32, 18, muted);
+    }
 
     if (overReset) DrawRectangleRec(reset, hover);
     DrawRing({width - 52, 42}, 8, 10, -90, 205, 28, ink);
@@ -261,6 +266,39 @@ void Panel::airflow(Spot spot) {
     label(text, margin, y + 79, 17, ink);
     label(view.cut ? "Drag to rotate. Click in the airflow to pin a reading."
                    : "Open the cutaway to probe the airflow.", margin, y + 105, 16, muted);
+}
+
+void Panel::forcePanel(const Input& input, double dynamicPressure) {
+    float y = GetScreenHeight() - 148.f;
+    label("Probe area (A)", margin, y + 6, 19, ink);
+    constexpr int areas[] = {1, 5, 10};
+    Rectangle buttons[] = {{174, y, 76, 34}, {256, y, 76, 34}, {338, y, 76, 34}};
+    for (int i = 0; i < 3; ++i) {
+        if (input.key == KEY_A && areaCm2 == areas[i]) {
+            areaCm2 = areas[(i + 1) % 3];
+            break;
+        }
+        if (input.pressed && CheckCollisionPointRec(input.mouse, buttons[i])) areaCm2 = areas[i];
+    }
+    for (int i = 0; i < 3; ++i) {
+        Rectangle box = buttons[i];
+        bool selected = areas[i] == areaCm2;
+        Color background = CheckCollisionPointRec(input.mouse, box) ? hover : paper;
+        DrawRectangleRec(box, selected ? ink : background);
+        DrawRectangleLinesEx(box, 1, ink);
+        label(TextFormat(u8"%d cm\u00b2", areas[i]), box.x + 38, y + 7, 18, selected ? WHITE : ink, true);
+    }
+
+    double force = loadForce(dynamicPressure, areaCm2);
+    y += 52;
+    DrawLineEx({margin + 6, y + 10}, {margin + 32, y + 10}, 4, holdingColor);
+    DrawTriangle({margin, y + 10}, {margin + 11, y + 17}, {margin + 11, y + 3}, holdingColor);
+    label(TextFormat("Hold  %.3f N", force), margin + 42, y, 18, ink);
+    DrawLineEx({margin + 208, y + 10}, {margin + 233, y + 10}, 4, dragColor);
+    DrawTriangle({margin + 240, y + 10}, {margin + 229, y + 3}, {margin + 229, y + 17}, dragColor);
+    label(TextFormat("Drag  %.3f N", force), margin + 250, y, 18, ink);
+    label("The support balances the drag on the probe.", margin, y + 31, 17, ink);
+    label("Drag = dynamic pressure x area (Cd = 1).", margin, y + 54, 16, muted);
 }
 
 void Panel::chart(const Profile& values, int selected) {
@@ -311,7 +349,10 @@ void Panel::meter(Spot spot, Measurement reading, Vector2 mouse) {
     value(2, 0, "Speed", TextFormat("%.0f m/s", reading.velocity));
     value(0, 1, "Mass flow", TextFormat("%.1f kg/s", reading.massFlow));
     value(1, 1, "Dynamic pressure", TextFormat("%.2f kPa", reading.dynamicPressure / 1000));
-    value(2, 1, u8"Ref. force on 1 cm\u00b2", TextFormat("%.2f N", reading.force));
+    if (view.mode == Mode::Forces)
+        value(2, 1, "Net probe force", "0 N");
+    else
+        value(2, 1, u8"Ref. force on 1 cm\u00b2", TextFormat("%.2f N", reading.force));
 }
 
 // je nach blickwinkel würde eine feste textposition andere messpunkte verdecken
@@ -338,7 +379,8 @@ void Panel::readout(Vector2 point, Measurement reading, const std::array<Vector2
 
 // ein klick auf den balken misst am austritt, ein klick ins modell am mauszeiger
 void Panel::stations(const Input& input, const Camera3D& camera, int bottom) {
-    bool air = view.mode == Mode::Airflow;
+    bool forces = view.mode == Mode::Forces;
+    bool hasChart = view.mode == Mode::Temperature || view.mode == Mode::Pressure;
     bool overModel = input.mouse.y > header && input.mouse.y < bottom;
     std::optional<Spot> hovered;
     if (overModel && !dragging) {
@@ -356,7 +398,7 @@ void Panel::stations(const Input& input, const Camera3D& camera, int bottom) {
             DrawCircleV(point, 5, ink);
             if (!dragging && CheckCollisionPointCircle(input.mouse, point, 12)) hovered = spot;
         }
-        if (!air && CheckCollisionPointRec(input.mouse, chartRow(i))) hovered = exitProbe(i, view.cut);
+        if (hasChart && CheckCollisionPointRec(input.mouse, chartRow(i))) hovered = exitProbe(i, view.cut);
     }
 
     bool clicked = overModel ? input.released && pressPoint && !dragging : input.pressed;
@@ -381,19 +423,25 @@ void Panel::stations(const Input& input, const Camera3D& camera, int bottom) {
         pinned.reset();
     }
 
-    Spot active = pinned ? *pinned : hovered.value_or(marker(view.part));
+    // am verdichter haben beide kraftpfeile platz
+    int start = forces && view.part == Inlet ? Compressor : view.part;
+    Spot active = pinned ? *pinned : hovered.value_or(marker(start));
     Measurement reading = measure(engine, active);
-    if (view.cut && (pinned || hovered)) {
+    if (forces) {
+        forcePanel(input, reading.dynamicPressure);
+        drawForces(camera, active, loadForce(reading.dynamicPressure, areaCm2), header, bottom);
+    } else if (hasChart) {
+        chart(engine.readings(), inBypass(active) ? -1 : active.part);
+    } else {
+        airflow(active);
+    }
+    if (view.cut && (pinned || hovered || forces)) {
         auto point = GetWorldToScreen(active.position, camera);
         DrawCircleV(point, 9, ink);
         DrawCircleV(point, 7, WHITE);
         DrawCircleV(point, 5, accent);
-        readout(point, reading, points, bottom);
+        if (!forces) readout(point, reading, points, bottom);
     }
-    if (air)
-        airflow(active);
-    else
-        chart(engine.readings(), inBypass(active) ? -1 : active.part);
     meter(active, reading, input.mouse);
 }
 
@@ -424,7 +472,7 @@ void Panel::frame(Input input, float seconds) {
     label(TextFormat("Spool  %.0f%%", 100 * engine.spool), margin + 250, 32, 18, muted);
 
     int bottom = tabsY();
-    if (view.mode != Mode::Airflow) {
+    if (view.mode == Mode::Temperature || view.mode == Mode::Pressure) {
         legend();
         if (GetScreenHeight() >= 740) bottom -= 52;
     }

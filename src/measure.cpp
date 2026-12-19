@@ -57,6 +57,13 @@ double subsonicMach(double flowPerArea, Reading gas) {
 }
 }
 
+// widerstand einer kleinen messfläche quer zur strömung, cw = 1
+double loadForce(double dynamicPressure, double areaCm2) {
+    if (!std::isfinite(dynamicPressure) || !std::isfinite(areaCm2) || dynamicPressure <= 0 || areaCm2 <= 0)
+        return 0;
+    return dynamicPressure * (areaCm2 / 10000);
+}
+
 Measurement measure(const Engine& engine, Spot spot) {
     Vector3 p = spot.position;
     Ring ring = ductAt(p.x, spot.bypass);
@@ -81,7 +88,7 @@ Measurement measure(const Engine& engine, Spot spot) {
     double velocity = mach * std::sqrt(1.4 * 287 * gas.kelvin / ratio);
     double staticPressure = gas.bar * 100000 / std::pow(ratio, 3.5);
     double dynamicPressure = 0.7 * staticPressure * mach * mach;
-    double force = dynamicPressure * 0.0001; // staudruck auf 1 cm²
+    double force = loadForce(dynamicPressure, 1);
     return {gas.kelvin, gas.bar, velocity, massFlow, mach, dynamicPressure, force};
 }
 

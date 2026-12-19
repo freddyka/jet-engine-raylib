@@ -36,7 +36,11 @@ std::optional<Spot> locateCore(Ray ray, int part = Inlet);
 Spot marker(int station, bool cut = true);
 Spot exitProbe(int station, bool cut = true);
 Measurement measure(const Engine& engine, Spot spot);
+double loadForce(double dynamicPressure, double areaCm2);
 DustExposure dustExposure(double concentration, double speed, double minutes);
 
+inline constexpr Color dragColor{244, 105, 35, 255};
+inline constexpr Color holdingColor{8, 109, 182, 255};
+void drawForces(const Camera3D& camera, Spot spot, double force, int top, int bottom);
 void drawFlow(const Engine& engine, const View& view);
 void unloadFlow();
