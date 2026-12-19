@@ -18,6 +18,14 @@ struct View {
 Color fieldColor(Mode mode, double value);
 Vector3 probePosition(int station, bool cut);
 
+// die beiden wellen drehen sich unterschiedlich schnell
+struct EnginePart {
+    Mesh fixed{};
+    Mesh edges{};
+    Mesh slow{};
+    Mesh fast{};
+};
+
 class Turbofan {
 public:
     Turbofan();
@@ -28,12 +36,6 @@ public:
     void draw(const Engine& engine, const View& view, const Camera3D& camera) const;
 
 private:
-    struct Part {
-        Mesh fixed{};
-        Mesh edges{};
-        Mesh slow{};
-        Mesh fast{};
-    };
-    std::array<Part, StationCount> parts{};
+    std::array<EnginePart, StationCount> parts{};
     Material metal{};
 };

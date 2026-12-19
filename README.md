@@ -6,6 +6,8 @@ An interactive jet engine cutaway built in C++17 with raylib. The program genera
 
 ![3D engine cutaway with a probe at the combustor exit reading 1550 K and 24.32 bar](preview.png)
 
+[Einstieg auf Deutsch · Vom ersten Tastendruck zur fertigen Animation](EINSTIEG.md)
+
 ## Try it
 
 Press **Space** to start and drag to rotate. Choose **Total temperature** and click the combustor bar to pin its reading. At full speed, compare the compressor exit (25.33 bar, 776 K) with the combustor exit (24.32 bar, 1550 K). The burner adds heat while the gas loses a little total pressure.
@@ -55,9 +57,9 @@ To reproduce the README image, run `.\build\Release\TurbofanLab.exe --snapshot b
 
 ## Building the shape in code
 
-Open [engine.cpp](src/engine.cpp) and look for `assemble`. Each part starts with a few rings. The three numbers in a ring give its position along the shaft and its inner and outer radii. `revolve` connects the rings with triangles. The orange edges show where the cut goes through the outer casing.
+Start with `buildFan()` in [engine.cpp](src/engine.cpp). Each ring has a position along the shaft, an inner radius and an outer radius. `revolve()` in [geometry.cpp](src/geometry.cpp) connects pairs of rings with triangles. The orange edges show where the cut goes through the outer casing.
 
-`bladeRow` twists a blade from root to tip and repeats it around the shaft. To try a small change, find the first fan row and change the blade count from 22 to 16. Rebuild and press **F2** to inspect the fan.
+`bladeRow()` twists a blade from root to tip and repeats it around the shaft. Change `fanBlades` from 22 to 16 in `buildFan()`. Rebuild, press **F2**, close the cutaway with **C** and rotate to the front. The spacing changes. The pressure and temperature calculations are independent of blade count.
 
 ## What the probes measure
 
@@ -65,7 +67,7 @@ Open [engine.cpp](src/engine.cpp) and look for `assemble`. Each part starts with
 
 The model assumes constant specific heat, a heat capacity ratio of 1.4 and 90% efficiency for compression and expansion. The burner loses 4% of total pressure. The ideal nozzle accelerates the gas while keeping its total temperature and pressure constant.
 
-[flow.cpp](src/flow.cpp) colours the gas path between the six stations. Its embedded GLSL shader draws the contours. [panel.cpp](src/panel.cpp) uses the same readings for the probes and bar chart. Startup, cooldown, rotor speeds and particle paths are illustrative. This is a teaching model with no CFD solver or wear prediction.
+[flow.cpp](src/flow.cpp) colours the gas path between the six stations. The GLSL programs in [shaders.h](src/shaders.h) draw the contours and light the metal surfaces. [panel.cpp](src/panel.cpp) uses the same readings for the probes and bar chart. Startup, cooldown, rotor speeds and particle paths are illustrative. This is a teaching model with no CFD solver or wear prediction.
 
 The equations follow NASA Glenn's notes on [compression](https://www.grc.nasa.gov/www/k-12/airplane/compth.html), [turbine work](https://www.grc.nasa.gov/www/k-12/airplane/powtrbth.html) and [nozzles](https://www.grc.nasa.gov/www/k-12/airplane/nozzleh.html).
 
