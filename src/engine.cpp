@@ -252,7 +252,7 @@ void Turbofan::draw(const Engine& engine, const View& view, const Camera3D& came
     if (view.cut && showAir && (fullEngine || view.part == Combustor)) {
         drawFlame(heat);
     }
-    if (fullEngine) drawFlow(engine, view);
+    drawFlow(engine, view);
     rlDrawRenderBatchActive();
     rlEnableBackfaceCulling();
 }

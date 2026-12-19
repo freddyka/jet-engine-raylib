@@ -64,3 +64,19 @@ Beim Abschalten sinkt der Druck schneller als die Temperatur. `advance()` führt
 - **Licht** · Eine Normale ist ein kleiner Pfeil senkrecht zur Oberfläche. `calculateNormals()` bestimmt seine Richtung aus benachbarten Punkten. Damit berechnet die Grafikkarte, wo das Metall hell glänzt
 
 Das kannst du am Modell zeigen. Drück **1** für die Luftwege, **F3** für den Verdichter und **F5** für die Turbine. Mit **F1** siehst du wieder das ganze Triebwerk.
+
+## Warum stehen an der Brennkammer zwei Temperaturen?
+
+Drück **2** und starte das Triebwerk. Der Punkt in der Brennkammer zeigt bei voller Drehzahl etwa **1.404 K**. Der Balken zeigt **1.550 K**. Er gehört zum Austritt, wo die Verbrennung im Modell abgeschlossen ist.
+
+Bewege die Maus im Schnitt vom Verdichter durch die Brennkammer. Mit einem Klick hältst du den Punkt fest. Dreh das Modell. Der Punkt bleibt an derselben Stelle im Luftkanal, weil [probe.h](src/probe.h) die Position im Modell bestimmt. Erst beim Zeichnen rechnet das Programm sie in Bildschirmkoordinaten um.
+
+[measure.cpp](src/measure.cpp) berechnet die Geschwindigkeit aus dem Massenstrom und der Fläche, durch die das Gas strömt. Die angezeigte Kraft gilt für eine kleine Probefläche von 1 cm². Bei einem angenommenen Widerstandsbeiwert von 1 reichen 10.000 Pascal Staudruck für 1 Newton.
+
+## Was bedeutet die Staubmenge?
+
+Bei voller Drehzahl zieht das Triebwerk im Beispiel pro Sekunde 200 kg Luft ein. Bei einer Luftdichte von 1,225 kg/m³ sind das rund 163 m³. Stell den Staubregler auf **50 mg/m³**. In zehn Minuten strömen ungefähr 4,9 kg Staub ein. Wenn sich der Staub wie die Luft aufteilt, gelangen davon rund 490 g in den Kern. Wie viel davon die Schaufeln trifft, ist eine eigene Frage. Dafür müsste man einzelne Körner verfolgen.
+
+## Wo steckt die Webversion?
+
+Der Browser lädt das C++-Programm als WebAssembly. In [web.cpp](src/web.cpp) findest du denselben Aufruf von `engine.advance()` wie in der Windows-App. Die Schaufeln entstehen in beiden Fassungen in [engine.cpp](src/engine.cpp). Änderst du die Zahl der Schaufeln, baust du beide Fassungen mit den Befehlen in der [README](README.md) neu.

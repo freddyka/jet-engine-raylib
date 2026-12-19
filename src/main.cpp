@@ -7,6 +7,7 @@ Input readInput() {
     Input input{};
     input.mouse = GetMousePosition();
     input.pressed = IsMouseButtonPressed(MOUSE_LEFT_BUTTON);
+    input.released = IsMouseButtonReleased(MOUSE_LEFT_BUTTON);
     input.key = GetKeyPressed();
     if (IsMouseButtonDown(MOUSE_LEFT_BUTTON)) {
         input.drag = GetMouseDelta();
@@ -37,7 +38,7 @@ bool savePreview(const char* path) {
     panel.view.mode = Mode::Temperature;
     panel.view.yaw = -0.25f;
     panel.view.pitch = 0.095f;
-    panel.pinned = Combustor;
+    panel.pinned = exitProbe(Combustor);
 
     BeginDrawing();
     panel.frame({}, 0);

@@ -1,5 +1,6 @@
 #include "panel.h"
-#include <raymath.h>
+#include "camera.h"
+#include "probe.h"
 #include <rlgl.h>
 #include <algorithm>
 #include <cmath>
@@ -29,15 +30,30 @@ constexpr Tab parts[] = {{"Full engine", 30}, {"Fan", 151},     {"Compressor", 2
 
 const char* names[] = {"Inlet", "Fan", "Compressor", "Combustor", "Turbine", "Nozzle"};
 const char* explanations[] = {"Outside air enters the fan.",
-                              "The fan sends 90% of the air around the core.",
-                              "Compression raises both pressure and temperature.",
+                              "The fan sends most of the air around the core.",
+                              "Compression raises pressure and temperature.",
                               "Burning fuel adds heat and costs a little pressure.",
-                              "The gas spins the shafts that drive the fan and compressor.",
-                              "The gas speeds up while total pressure and temperature stay constant."};
+                              "The gas drives the turbine and both shafts.",
+                              "The nozzle speeds up the exhaust gas."};
 
-// unter dem farbfeld braucht das diagramm platz
-int tabsY(Mode mode) {
-    return GetScreenHeight() - (mode == Mode::Airflow ? 144 : 252);
+int tabsY() {
+    return GetScreenHeight() - 252;
+}
+
+bool visibleInPart(int station, int part) {
+    return part == Inlet || part == station || (part == Fan && station == Inlet);
+}
+
+bool inBypass(Spot spot) {
+    return spot.bypass && spot.position.x >= stationX[Fan];
+}
+
+Rectangle chartRow(int i) {
+    return {margin, GetScreenHeight() - 132.f + i * 20, GetScreenWidth() / 2.f - margin, 20};
+}
+
+Rectangle unpinButton() {
+    return {GetScreenWidth() - 114.f, GetScreenHeight() - 152.f, 84, 32};
 }
 
 bool clickedTab(const Input& input, Font font, Tab tab, float y) {
@@ -47,26 +63,6 @@ bool clickedTab(const Input& input, Font font, Tab tab, float y) {
     return CheckCollisionPointRec(input.mouse, area);
 }
 
-// beim drehen bleibt der zoom fest
-Camera3D cameraFor(const View& view, int bottom) {
-    constexpr float center[] = {0.01f, -1.93f, -0.44f, 1.2f, 2.4f, 3.58f};
-    constexpr float width[] = {8.85f, 5.98f, 3.8f, 3.05f, 3.04f, 3.02f};
-    constexpr float height[] = {4.65f, 4.55f, 2.78f, 2.34f, 2.74f, 2.66f};
-    int i = view.part;
-    bool air = view.mode == Mode::Airflow;
-    bool core = !air && !view.cut;
-    float modelWidth = air ? width[i] : 9.55f;
-    float modelHeight = core ? 2.54f : height[i];
-    float scale = std::min(GetScreenWidth() / modelWidth, (bottom - header) / modelHeight);
-    float yaw = view.yaw, pitch = view.pitch;
-    Vector3 dir{std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch)};
-    Vector3 right{std::cos(yaw), 0, -std::sin(yaw)};
-    Vector3 up = Vector3CrossProduct(dir, right);
-    float offset = (header + bottom - GetScreenHeight()) / (2.f * scale);
-    if (i == Inlet && !core) offset += 1.57f * std::sin(yaw) * std::sin(pitch);
-    Vector3 target = Vector3{center[i], 0, 0} + up * offset;
-    return {target + dir * 18.f, target, up, GetScreenHeight() / scale, CAMERA_ORTHOGRAPHIC};
-}
 }
 
 bool saveFrame(const char* path) {
@@ -91,7 +87,12 @@ Panel::Panel() {
     std::string file = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";
 #endif
     if (FileExists(file.c_str())) {
-        font = LoadFontEx(file.c_str(), 36, nullptr, 0);
+        // neben ascii brauchen die einheiten noch die hochzahlen 2 und 3
+        int glyphs[97];
+        for (int i = 0; i < 95; ++i) glyphs[i] = 32 + i;
+        glyphs[95] = 178;
+        glyphs[96] = 179;
+        font = LoadFontEx(file.c_str(), 36, glyphs, 97);
         SetTextureFilter(font.texture, TEXTURE_FILTER_BILINEAR);
     }
 }
@@ -118,28 +119,25 @@ void Panel::resetCamera() {
 }
 
 void Panel::selectTab(const Input& input) {
-    float y = tabsY(view.mode);
+    float y = tabsY();
     for (int i = 0; i < int(std::size(modes)); ++i) {
         if (input.key == KEY_ONE + i || clickedTab(input, font, modes[i], y)) {
             view.mode = static_cast<Mode>(i);
-            view.part = Inlet;
-            view.cut = true;
-            resetCamera();
+            if (!view.cut) pinned.reset();
         }
     }
     for (int i = 0; i < StationCount; ++i) {
         if (input.key == KEY_F1 + i || clickedTab(input, font, parts[i], y + row)) {
             view.part = i;
-            view.mode = Mode::Airflow;
             view.cut = true;
-            pinned = -1;
+            pinned.reset();
             resetCamera();
         }
     }
 }
 
 void Panel::drawTabs(Vector2 mouse) {
-    int y = tabsY(view.mode);
+    int y = tabsY();
     for (int i = 0; i < 3; ++i) {
         int lineY = y + i * row;
         DrawLine(margin, lineY, GetScreenWidth() - margin, lineY, line);
@@ -153,22 +151,31 @@ void Panel::drawTabs(Vector2 mouse) {
 }
 
 void Panel::dustSlider(const Input& input) {
-    float x = GetScreenWidth() - 252;
-    float y = tabsY(view.mode);
-    Rectangle slider{x - 6, y, 172, row};
-    if ((input.pressed || input.drag.x != 0) && CheckCollisionPointRec(input.mouse, slider)) {
-        // jeder schritt von acht pixeln entspricht fünf prozent
+    float x = GetScreenWidth() - 292;
+    float y = tabsY();
+    Rectangle slider{x - 9, y, 178, row};
+    if (input.pressed) movingSlider = CheckCollisionPointRec(input.mouse, slider);
+    if (movingSlider) {
+        // jeder schritt von acht pixeln entspricht fünf mg pro kubikmeter
         int step = int(std::round((input.mouse.x - x) / 8));
         view.dust = std::clamp(step, 0, 20) * 5;
-        if (view.dust > 0) engine.running = true;
     }
     if (input.key == KEY_MINUS) view.dust = std::max(view.dust - 5, 0);
     if (input.key == KEY_EQUAL) view.dust = std::min(view.dust + 5, 100);
+    if (view.dust > 0 && (movingSlider || input.key == KEY_EQUAL)) engine.running = true;
+    if (input.released) movingSlider = false;
 
-    label("Inlet dust", x - 100, y + 12, 18, ink);
+    label("Inlet dust", x - 93, y + 12, 18, ink);
     DrawRectangle(int(x), int(y) + 20, 160, 4, line);
+    DrawRectangle(int(x), int(y) + 20, int(1.6f * view.dust), 4, accent);
     DrawCircle(int(x + 1.6f * view.dust), int(y) + 22, 7, ink);
-    label(TextFormat("%d%%", view.dust), x + 178, y + 12, 18, ink);
+    label(TextFormat(u8"%d mg/m\u00b3", view.dust), x + 175, y + 12, 18, ink);
+
+    if (view.dust > 0) {
+        auto dust = dustExposure(view.dust, engine.speed(), 10);
+        label(TextFormat("%.1f g through core in 10 min", dust.coreGrams), x - 20, y + 48, 17, ink);
+        label("Dust can erode compressor blades.", x - 20, y + 67, 16, muted);
+    }
 }
 
 void Panel::toolbar(const Input& input) {
@@ -185,9 +192,13 @@ void Panel::toolbar(const Input& input) {
     }
     if (input.key == KEY_C || (input.pressed && overCut)) {
         view.cut = !view.cut;
+        pinned.reset();
         resetCamera();
     }
-    if (input.key == KEY_HOME || (input.pressed && overReset)) resetCamera();
+    if (input.key == KEY_HOME || (input.pressed && overReset)) {
+        pinned.reset();
+        resetCamera();
+    }
     selectTab(input);
 
     DrawRectangleRec(start, overStart ? Color{255, 135, 77, 255} : accent);
@@ -211,25 +222,23 @@ void Panel::toolbar(const Input& input) {
     DrawRing({width - 52, 42}, 8, 10, -90, 205, 28, ink);
     DrawTriangle({width - 55, 32}, {width - 47, 38}, {width - 47, 26}, ink);
 
-    // nach dem wechsel der ansicht können die reiter höher liegen
     drawTabs(input.mouse);
-    if (view.mode == Mode::Airflow && view.part == Inlet) {
-        dustSlider(input);
-    }
+    dustSlider(input);
 }
 
 void Panel::legend() {
     bool compact = GetScreenHeight() < 740;
-    int y = compact ? GetScreenHeight() - 140 : tabsY(view.mode) - 48;
-    int left = compact ? GetScreenWidth() / 2 + 120 : margin;
+    int y = compact ? 14 : tabsY() - 48;
+    int left = compact ? 406 : margin;
     int start = compact ? left + 14 : 246;
+    int end = compact ? GetScreenWidth() - 228 : GetScreenWidth() - margin - 18;
     bool temp = view.mode == Mode::Temperature;
     label(temp ? "Total temperature (K)" : "Total pressure (bar)", left, y, 19, ink);
     if (compact)
-        y += 24;
+        y += 20;
     else
-        label(view.cut ? "Core and bypass" : "Core", margin, y + 23, 16, muted);
-    int segment = (GetScreenWidth() - margin - start - 18) / 7;
+        label(view.cut && view.part <= Fan ? "Core and bypass" : "Core", margin, y + 23, 16, muted);
+    int segment = (end - start) / 7;
     for (int i = 0; i <= 7; ++i) {
         int value = temp ? 200 * (i + 1) : i * 4;
         int x = start + i * segment;
@@ -240,89 +249,159 @@ void Panel::legend() {
     }
 }
 
+void Panel::airflow(Spot spot) {
+    int y = GetScreenHeight() - 148;
+    int width = GetScreenWidth() / 2 - 2 * margin;
+    label("Air split at the fan", margin, y, 20, ink);
+    DrawRectangle(margin, y + 34, width, 9, {36, 152, 205, 255});
+    DrawRectangle(margin, y + 34, width / 10, 9, accent);
+    label("10% core", margin, y + 48, 17, ink);
+    label("90% bypass", margin + width / 2, y + 48, 17, ink, true);
+    const char* text = inBypass(spot) ? "This air flows around the hot core." : explanations[spot.part];
+    label(text, margin, y + 79, 17, ink);
+    label(view.cut ? "Drag to rotate. Click in the airflow to pin a reading."
+                   : "Open the cutaway to probe the airflow.", margin, y + 105, 16, muted);
+}
+
 void Panel::chart(const Profile& values, int selected) {
     bool temp = view.mode == Mode::Temperature;
-    int y = GetScreenHeight() - 140;
-    int end = GetScreenWidth() / 2;
+    int y = int(chartRow(0).y);
+    int end = GetScreenWidth() / 2 - 98;
     int width = end - 148;
+    label("Inlet and component exits", margin + 4, y - 25, 16, muted);
     for (int i = 0; i <= 2; ++i)
-        DrawLine(148 + i * width / 2, y, 148 + i * width / 2, y + 125, line);
+        DrawLine(148 + i * width / 2, y, 148 + i * width / 2, y + 119, line);
     for (int i = 0; i < StationCount; ++i) {
         double value = temp ? values[i].kelvin : values[i].bar;
         int length = int(width * value / (temp ? 1600 : 30));
-        int top = y + 21 * i;
+        int top = int(chartRow(i).y);
         if (i == selected) DrawRectangle(margin - 5, top, 4, 20, accent);
-        label(names[i], margin + 4, top + 1, 17, ink);
+        Color color = visibleInPart(i, view.part) ? ink : muted;
+        label(names[i], margin + 4, top + 1, 17, color);
         DrawRectangle(148, top + 5, length, 11, fieldColor(view.mode, value));
-        label(temp ? TextFormat("%.0f K", value) : TextFormat("%.2f bar", value), end + 14, top + 1, 17, ink);
+        label(temp ? TextFormat("%.0f K", value) : TextFormat("%.2f bar", value), end + 14, top + 1, 17, color);
     }
-    float right = end + 120;
-    if (GetScreenHeight() < 740) {
-        label(temp ? "The hottest gas leaves the combustor." : "Pressure peaks after compression.", right,
-              y + 78, 17, ink);
-        label("Values between probes are interpolated.", right, y + 103, 16, muted);
-        return;
-    }
-    label(temp ? "Combustor exit" : "Compressor exit", right, y + 9, 21, ink);
-    label(temp ? "Gas temperature peaks here at full speed." : "Total pressure peaks here at full speed.",
-          right, y + 38, 17, ink);
-    label(temp ? "The gas then cools as it drives the turbine."
-               : "A little pressure is lost in the combustor.",
-          right, y + 60, 17, ink);
-    label("Values between probes are interpolated.", right, y + 94, 16, muted);
 }
 
-void Panel::stations(const Input& input, const Camera3D& camera) {
-    if (view.part != Inlet) {
-        label(explanations[view.part], margin, GetScreenHeight() - 39, 18, ink);
-        return;
+void Panel::meter(Spot spot, Measurement reading, Vector2 mouse) {
+    int left = GetScreenWidth() / 2 + 20;
+    int step = (GetScreenWidth() - left - 12) / 3;
+    int y = GetScreenHeight() - 148;
+    bool bypass = inBypass(spot);
+    bool exit = spot.part != Inlet && spot.position.x == stationX[spot.part];
+    const char* name = bypass ? "Bypass" : names[spot.part];
+    label(exit && !bypass ? TextFormat("%s exit", name) : name, left, y, 21, ink);
+    if (pinned) {
+        Rectangle area = unpinButton();
+        if (CheckCollisionPointRec(mouse, area)) DrawRectangleRec(area, hover);
+        DrawRectangleLinesEx(area, 1, line);
+        label("Unpin", area.x + area.width / 2, y + 2, 17, ink, true);
+    } else {
+        label("Model estimate", GetScreenWidth() - 145, y + 3, 16, muted);
     }
-    auto values = engine.readings();
+
+    auto value = [&](int col, int line, const char* title, const char* text) {
+        int x = left + col * step;
+        int top = y + 30 + line * 53;
+        label(title, x, top, 16, muted);
+        label(text, x, top + 18, 21, ink);
+    };
+    value(0, 0, "Total temperature", TextFormat("%.0f K", reading.kelvin));
+    value(1, 0, "Total pressure", TextFormat("%.2f bar", reading.bar));
+    value(2, 0, "Speed", TextFormat("%.0f m/s", reading.velocity));
+    value(0, 1, "Mass flow", TextFormat("%.1f kg/s", reading.massFlow));
+    value(1, 1, "Dynamic pressure", TextFormat("%.2f kPa", reading.dynamicPressure / 1000));
+    value(2, 1, u8"Ref. force on 1 cm\u00b2", TextFormat("%.2f N", reading.force));
+}
+
+// je nach blickwinkel würde eine feste textposition andere messpunkte verdecken
+void Panel::readout(Vector2 point, Measurement reading, const std::array<Vector2, StationCount>& points, int bottom) {
+    float x = std::clamp(point.x, 90.f, GetScreenWidth() - 90.f);
+    float y = point.y + (point.y < (header + bottom) / 2 ? 18 : -52);
+    Rectangle boxes[] = {{x - 78, y, 156, 34},
+                         {point.x + 18, point.y - 17, 156, 34},
+                         {point.x - 174, point.y - 17, 156, 34}};
+    for (Rectangle box : boxes) {
+        if (box.x < 0 || box.x + box.width > GetScreenWidth()) continue;
+        if (box.y < header || box.y + box.height > bottom) continue;
+        bool covered = false;
+        for (Vector2 p : points) {
+            if (CheckCollisionCircleRec(p, 11, box)) covered = true;
+        }
+        if (covered) continue;
+        DrawRectangleRec(box, ink);
+        const char* text = TextFormat("%.0f K  /  %.2f bar", reading.kelvin, reading.bar);
+        label(text, box.x + box.width / 2, box.y + 7, 18, WHITE, true);
+        break;
+    }
+}
+
+// ein klick auf den balken misst am austritt, ein klick ins modell am mauszeiger
+void Panel::stations(const Input& input, const Camera3D& camera, int bottom) {
     bool air = view.mode == Mode::Airflow;
-    // von vorne verdeckt der fan die hinteren messstellen
-    bool visible = view.cut || (!air && std::abs(std::cos(view.yaw)) > 0.35f);
-    int hovered = -1;
+    bool overModel = input.mouse.y > header && input.mouse.y < bottom;
+    std::optional<Spot> hovered;
+    if (overModel && !dragging) {
+        hovered = probeRay(GetScreenToWorldRay(input.mouse, camera), view);
+    }
     std::array<Vector2, StationCount> points{};
     for (int i = 0; i < StationCount; ++i) {
-        points[i] = GetWorldToScreen(probePosition(i, view.cut), camera);
-        Rectangle bar{margin, GetScreenHeight() - 140.f + i * 21, GetScreenWidth() / 2.f + 60, 21};
-        bool clickedBar = !air && input.pressed && CheckCollisionPointRec(input.mouse, bar);
-        bool overProbe = visible && CheckCollisionPointCircle(input.mouse, points[i], 15);
-        if (clickedBar || overProbe) hovered = i;
+        if (!visibleInPart(i, view.part)) continue;
+        if (view.cut) {
+            Spot spot = marker(i);
+            Vector2 point = GetWorldToScreen(spot.position, camera);
+            points[i] = point;
+            DrawCircleV(point, 8, ink);
+            DrawCircleV(point, 7, WHITE);
+            DrawCircleV(point, 5, ink);
+            if (!dragging && CheckCollisionPointCircle(input.mouse, point, 12)) hovered = spot;
+        }
+        if (!air && CheckCollisionPointRec(input.mouse, chartRow(i))) hovered = exitProbe(i, view.cut);
     }
-    if (input.pressed && hovered >= 0) pinned = pinned == hovered ? -1 : hovered;
-    if (input.key == KEY_TAB) pinned = (pinned + 1) % StationCount;
-    if (input.key == KEY_BACKSPACE) pinned = -1;
-    int selected = hovered >= 0 ? hovered : pinned;
 
-    if (air) {
-        label(selected >= 0 ? explanations[selected] : "10% core    /    90% bypass", margin,
-              GetScreenHeight() - 39, 18, ink);
-        const char* hint =
-            visible ? "Drag to rotate. Click a probe to pin it." : "Open the cutaway to see the probes.";
-        label(hint, GetScreenWidth() - 320, GetScreenHeight() - 39, 17, muted);
-    } else {
-        chart(values, selected);
+    bool clicked = overModel ? input.released && pressPoint && !dragging : input.pressed;
+    if (clicked && hovered) {
+        if (pinned && Vector3Distance(pinned->position, hovered->position) < 0.001f)
+            pinned.reset();
+        else
+            pinned = hovered;
     }
-    if (!visible) return;
-    for (int i = 0; i < StationCount; ++i) {
-        DrawCircleV(points[i], 8, ink);
-        DrawCircleV(points[i], 7, WHITE);
-        DrawCircleV(points[i], 5, i == selected ? accent : ink);
+    if (input.released) {
+        pressPoint.reset();
+        dragging = false;
     }
-    if (selected < 0) return;
-    auto point = points[selected];
-    auto reading = values[selected];
-    float x = std::clamp(point.x, 106.f, GetScreenWidth() - 106.f);
-    float y = point.y + (selected % 2 ? -50.f : 50.f);
-    DrawRectangle(int(x) - 86, int(y) - 27, 172, 54, ink);
-    label(names[selected], x, y - 22, 17, WHITE, true);
-    label(TextFormat("%.0f K  /  %.2f bar", reading.kelvin, reading.bar), x, y, 18, WHITE, true);
+    if (input.key == KEY_TAB && view.cut) {
+        int i = pinned ? pinned->part : -1;
+        do {
+            i = (i + 1) % StationCount;
+        } while (!visibleInPart(i, view.part));
+        pinned = marker(i);
+    }
+    if (input.key == KEY_BACKSPACE || (input.pressed && CheckCollisionPointRec(input.mouse, unpinButton()))) {
+        pinned.reset();
+    }
+
+    Spot active = pinned ? *pinned : hovered.value_or(marker(view.part));
+    Measurement reading = measure(engine, active);
+    if (view.cut && (pinned || hovered)) {
+        auto point = GetWorldToScreen(active.position, camera);
+        DrawCircleV(point, 9, ink);
+        DrawCircleV(point, 7, WHITE);
+        DrawCircleV(point, 5, accent);
+        readout(point, reading, points, bottom);
+    }
+    if (air)
+        airflow(active);
+    else
+        chart(engine.readings(), inBypass(active) ? -1 : active.part);
+    meter(active, reading, input.mouse);
 }
 
 void Panel::rotateCamera(const Input& input, int bottom) {
     bool overModel = input.mouse.y > header && input.mouse.y < bottom;
-    if (!input.pressed && overModel) {
+    if (input.pressed && overModel) pressPoint = input.mouse;
+    if (pressPoint && Vector2Distance(input.mouse, *pressPoint) > 4) dragging = true;
+    if (dragging && overModel) {
         view.yaw -= input.drag.x * 0.009f;
         view.pitch += input.drag.y * 0.006f;
     }
@@ -332,33 +411,30 @@ void Panel::rotateCamera(const Input& input, int bottom) {
     if (input.key == KEY_DOWN) view.pitch -= 0.1f;
     // im schnitt soll das innere des triebwerks sichtbar bleiben
     view.pitch = std::clamp(view.pitch, -0.265f, 0.265f);
-    if (view.cut) view.yaw = std::clamp(view.yaw, -1.23f, 1.23f);
+    if (view.cut) view.yaw = std::clamp(view.yaw, -1.18f, 1.18f);
 }
 
 void Panel::frame(Input input, float seconds) {
     ClearBackground(paper);
-    Mode previousMode = view.mode;
     toolbar(input);
-    // ein klick auf den reiter darf keinen balken darunter treffen
-    if (view.mode != previousMode) input.pressed = false;
 
     // nach einer pause höchstens eine zehntelsekunde nachholen
     engine.advance(std::clamp(seconds, 0.f, 0.1f));
     label(engine.stage(), margin + 131, 31, 19, ink);
     label(TextFormat("Spool  %.0f%%", 100 * engine.spool), margin + 250, 32, 18, muted);
 
-    int bottom = tabsY(view.mode);
+    int bottom = tabsY();
     if (view.mode != Mode::Airflow) {
         legend();
         if (GetScreenHeight() >= 740) bottom -= 52;
     }
 
     rotateCamera(input, bottom);
-    Camera3D camera = cameraFor(view, bottom);
+    Camera3D camera = cameraFor(view, header, bottom);
     BeginScissorMode(0, header, GetScreenWidth(), bottom - header);
     BeginMode3D(camera);
     model.draw(engine, view, camera);
     EndMode3D();
     EndScissorMode();
-    stations(input, camera);
+    stations(input, camera, bottom);
 }

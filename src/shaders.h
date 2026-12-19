@@ -3,8 +3,13 @@
 // diese kleinen programme laufen auf der grafikkarte.
 // der erste teil setzt die eckpunkte, der zweite färbt die pixel.
 namespace shaders {
-inline constexpr char metalVertex[] = R"(
-#version 330
+// webgl und desktop nutzen denselben shader mit unterschiedlicher versionszeile
+#ifdef __EMSCRIPTEN__
+#define GLSL_HEADER "#version 300 es\nprecision highp float;\nprecision highp int;\n"
+#else
+#define GLSL_HEADER "#version 330\n"
+#endif
+inline constexpr char metalVertex[] = GLSL_HEADER R"(
 in vec3 vertexPosition;
 in vec3 vertexNormal;
 in vec4 vertexColor;
@@ -20,8 +25,7 @@ void main() {
     paint = vertexColor.rgb;
 })";
 
-inline constexpr char metalFragment[] = R"(
-#version 330
+inline constexpr char metalFragment[] = GLSL_HEADER R"(
 in vec3 position;
 in vec3 normal;
 in vec3 paint;
@@ -42,7 +46,7 @@ vec3 lamp(vec3 normalDir, vec3 light, vec3 power, vec3 base) {
 
 void main() {
     // die schnittebene bleibt fest, auch wenn die schaufeln rotieren
-    if (cut == 1 && position.z > 0) discard;
+    if (cut == 1 && position.z > 0.0) discard;
     vec3 base = paint;
     if (inspectTurbine && position.x < 1.94 && paint.r > 0.7) base = vec3(1, 0.40, 0.04);
     // schnittkanten behalten ihre farbe unabhängig vom licht
@@ -51,7 +55,7 @@ void main() {
         return;
     }
     vec3 n = normalize(normal);
-    if (dot(n, eye) < 0) n = -n;
+    if (dot(n, eye) < 0.0) n = -n;
     base = pow(base, vec3(2.2));
     vec3 fill = mix(vec3(0.39, 0.49, 0.63), vec3(1, 0.98, 0.91), n.y * 0.5 + 0.5);
     vec3 rgb = 0.46 * base * fill;
@@ -65,8 +69,7 @@ void main() {
 })";
 
 // das farbfeld nutzt dieselben sechs messwerte wie das balkendiagramm
-inline constexpr char gasVertex[] = R"(
-#version 330
+inline constexpr char gasVertex[] = GLSL_HEADER R"(
 in vec3 vertexPosition;
 in vec2 vertexTexCoord;
 uniform mat4 mvp;
@@ -76,8 +79,7 @@ void main() {
     gl_Position = mvp * vec4(vertexPosition, 1);
 })";
 
-inline constexpr char gasFragment[] = R"(
-#version 330
+inline constexpr char gasFragment[] = GLSL_HEADER R"(
 in vec3 flow;
 out vec4 color;
 uniform vec3 palette[8];
@@ -146,4 +148,5 @@ void main() {
     if (cut) opacity = plane ? 0.76 : 0.38;
     color = vec4(rgb, opacity);
 })";
+#undef GLSL_HEADER
 }

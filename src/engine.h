@@ -16,7 +16,6 @@ struct View {
 };
 
 Color fieldColor(Mode mode, double value);
-Vector3 probePosition(int station, bool cut);
 
 // die beiden wellen drehen sich unterschiedlich schnell
 struct EnginePart {

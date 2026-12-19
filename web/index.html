@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Turbofan Lab · C++ and raylib</title>
+  <link rel="stylesheet" href="lab.css">
+  <script defer src="turbofan.js"></script>
+  <script defer src="lab.js"></script>
+</head>
+<body>
+  <canvas id="canvas" aria-label="Turbofan cutaway" tabindex="0"></canvas>
+  <section hidden>
+    <button id="start">Start</button>
+    <button id="cut">Cutaway</button>
+    <select aria-label="Mode"><option>Airflow</option><option>Temperature</option><option>Pressure</option></select>
+    <select aria-label="Component"><option>Full engine</option><option>Fan</option><option>Compressor</option><option>Combustor</option><option>Turbine</option><option>Nozzle</option></select>
+    <label>Dust <input type="range" min="0" max="100" step="5" value="0"> mg/m³</label>
+    <output>Drag to rotate. Move over the flow to measure.</output>
+  </section>
+</body>
+</html>

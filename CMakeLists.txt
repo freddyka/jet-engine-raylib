@@ -16,7 +16,7 @@ FetchContent_Declare(raylib
 )
 FetchContent_MakeAvailable(raylib)
 
-add_library(lab STATIC src/panel.cpp src/engine.cpp src/geometry.cpp src/flow.cpp src/cycle.cpp)
+add_library(lab STATIC src/panel.cpp src/engine.cpp src/geometry.cpp src/flow.cpp src/measure.cpp src/cycle.cpp)
 target_include_directories(lab PUBLIC src)
 target_link_libraries(lab PUBLIC raylib)
 
@@ -37,6 +37,10 @@ if(BUILD_TESTING)
     add_executable(geometry_test tests/geometry_test.cpp)
     target_link_libraries(geometry_test PRIVATE lab)
     add_test(NAME geometry COMMAND geometry_test)
+
+    add_executable(measurement_test tests/measurement_test.cpp)
+    target_link_libraries(measurement_test PRIVATE lab)
+    add_test(NAME measurement COMMAND measurement_test)
 
     # der grafiktest braucht einen opengl-kontext
     add_executable(panel_test EXCLUDE_FROM_ALL tests/panel_test.cpp)

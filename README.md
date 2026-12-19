@@ -1,6 +1,6 @@
 # Turbofan Lab
 
-An interactive jet engine cutaway built in C++17 with raylib. The program generates the entire engine at startup. It needs no CAD export, model file or texture pack.
+An interactive jet engine cutaway built in C++17 with raylib. The browser runs the same C++ model, compiled to WebAssembly. The program generates the entire engine at startup. It needs no CAD export, model file or texture pack.
 
 [Download the Windows build](https://github.com/freddyka/jet-engine-raylib/releases/latest) · [Try the web version](https://ibuiltstuff.com/projekte/flow)
 
@@ -21,7 +21,9 @@ Press **Space** to start and drag to rotate. Choose **Total temperature** and cl
 | F1 | Return to the full engine |
 | F2 through F6 | Inspect the fan, compressor, combustor, turbine or nozzle |
 | Tab / Backspace | Cycle through probes / unpin |
-| Dust slider | Add particles to the airflow view |
+| Dust slider | Set inlet concentration and check the dust reaching the compressor |
+
+Hover over a gas passage to read local values. Click to hold the point while you rotate the cutaway. A marker samples the middle of a component. A bar on the chart samples its outlet. Those readings can differ even at steady speed.
 
 ## Build on Windows
 
@@ -55,6 +57,19 @@ Pop-Location
 
 To reproduce the README image, run `.\build\Release\TurbofanLab.exe --snapshot build\preview.png` with an unused output filename.
 
+## Run in a browser
+
+Download the web ZIP from [Releases](https://github.com/freddyka/jet-engine-raylib/releases/latest), unpack it and serve that folder over HTTP. With Python installed, run `python -m http.server 8080 --bind 127.0.0.1` inside the folder. Open [localhost:8080](http://localhost:8080) in a browser with WebGL 2.
+
+To build it yourself, configure CMake once as above to obtain raylib 5.5. Activate Emscripten (tested with 4.0.23) in your shell and run the following commands.
+
+```sh
+python web/build.py
+python -m http.server 8080 --bind 127.0.0.1 --directory build-web/site
+```
+
+With a separate raylib checkout, pass its root directory as the first argument to `web/build.py`. The standalone page provides basic controls. The portfolio embeds the same files with its own accessible controls, labels and charts. [web.cpp](src/web.cpp) connects those controls to the shared C++ renderer, camera, probes and cycle.
+
 ## Building the shape in code
 
 Start with `buildFan()` in [engine.cpp](src/engine.cpp). Each ring has a position along the shaft, an inner radius and an outer radius. `revolve()` in [geometry.cpp](src/geometry.cpp) connects pairs of rings with triangles. The orange edges show where the cut goes through the outer casing.
@@ -70,6 +85,12 @@ The model assumes constant specific heat, a heat capacity ratio of 1.4 and 90% e
 [flow.cpp](src/flow.cpp) colours the gas path between the six stations. The GLSL programs in [shaders.h](src/shaders.h) draw the contours and light the metal surfaces. [panel.cpp](src/panel.cpp) uses the same readings for the probes and bar chart. Startup, cooldown, rotor speeds and particle paths are illustrative. This is a teaching model with no CFD solver or wear prediction.
 
 The equations follow NASA Glenn's notes on [compression](https://www.grc.nasa.gov/www/k-12/airplane/compth.html), [turbine work](https://www.grc.nasa.gov/www/k-12/airplane/powtrbth.html) and [nozzles](https://www.grc.nasa.gov/www/k-12/airplane/nozzleh.html).
+
+## Reading the numbers
+
+[measure.cpp](src/measure.cpp) estimates speed from annular area, total pressure, total temperature and [subsonic mass flow](https://www.grc.nasa.gov/www/k-12/airplane/mflchk508.html). One model unit represents 0.5 m. At full speed, 200 kg/s enters the inlet and 20 kg/s passes through the core. The reference force is [dynamic pressure](https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/dynamic-pressure-2/) times 1 cm², assuming a drag coefficient of one. A real blade load requires the pressure distribution on the moving blade.
+
+The dust estimate assumes a constant inlet density of 1.225 kg/m³ and a uniform mixture. The display reports the mass carried through the duct. How much sand hits a blade and how fast it strikes also affect [erosion](https://ntrs.nasa.gov/citations/19830008015).
 
 ## Licence
 
