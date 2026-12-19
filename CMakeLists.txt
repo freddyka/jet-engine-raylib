@@ -16,7 +16,7 @@ FetchContent_Declare(raylib
 )
 FetchContent_MakeAvailable(raylib)
 
-add_library(lab STATIC src/panel.cpp src/engine.cpp src/cycle.cpp)
+add_library(lab STATIC src/panel.cpp src/engine.cpp src/flow.cpp src/cycle.cpp)
 target_include_directories(lab PUBLIC src)
 target_link_libraries(lab PUBLIC raylib)
 
@@ -34,7 +34,7 @@ if(BUILD_TESTING)
     target_include_directories(cycle_test PRIVATE src)
     add_test(NAME cycle COMMAND cycle_test)
 
-    # Requires an OpenGL context, so run this explicitly on a desktop.
+    # der grafiktest braucht einen opengl-kontext
     add_executable(panel_test EXCLUDE_FROM_ALL tests/panel_test.cpp)
     target_link_libraries(panel_test PRIVATE lab)
 endif()

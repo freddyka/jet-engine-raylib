@@ -8,11 +8,11 @@ enum class Mode { Airflow, Temperature, Pressure };
 
 struct View {
     Mode mode = Mode::Airflow;
-    int part = Inlet; // inlet tab shows the whole engine
+    int part = Inlet; // einlass steht hier für die gesamtansicht
     bool cut = true;
     int dust = 0;
-    float yaw = -0.47f;
-    float pitch = 0.13f;
+    float yaw = -0.42f;
+    float pitch = 0.105f;
 };
 
 Color fieldColor(Mode mode, double value);

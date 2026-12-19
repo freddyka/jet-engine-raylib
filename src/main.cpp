@@ -16,9 +16,11 @@ int main(int argc, char** argv) {
             panel.engine.running = true;
             for (int i = 0; i < 240; ++i) panel.engine.advance(1.0/60);
             panel.view.mode = Mode::Temperature;
-            panel.view.yaw = -0.23f;
+            panel.view.yaw = -0.25f;
+            panel.view.pitch = 0.095f;
+            panel.pinned = Combustor;
             BeginDrawing();
-            panel.frame({{755,666}},0);
+            panel.frame({},0);
             success = saveFrame(argv[2]);
             EndDrawing();
         }
@@ -33,7 +35,7 @@ int main(int argc, char** argv) {
             panel.frame(input, GetFrameTime());
             EndDrawing();
         }
-    } // Release GPU resources before closing the context.
+    } // grafikdaten vor dem fenster freigeben
     CloseWindow();
     return success ? 0 : 1;
 }

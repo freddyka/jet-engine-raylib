@@ -19,16 +19,17 @@ public:
 
     Engine engine;
     View view;
+    int pinned = -1;
 
 private:
     Turbofan model;
     Font font{};
-    int pinned = -1;
 
     void label(const char* text, float x, float y, float size, Color ink, bool center = false);
-    void button(Rectangle rect, const char* text, bool active, Vector2 mouse);
+    void tab(const char* title, float x, float y, bool active, Vector2 mouse);
     void toolbar(const Input& input);
     void legend();
     void stations(const Input& input, const Camera3D& camera);
+    void chart(const Profile& values, int selected);
     void resetCamera();
 };

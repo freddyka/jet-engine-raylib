@@ -1,23 +1,25 @@
 #include "engine.h"
+#include "flow.h"
 
 #include <raymath.h>
 #include <rlgl.h>
 #include <algorithm>
+#include <initializer_list>
 #include <cmath>
 #include <cstring>
 #include <vector>
 
 namespace {
 constexpr float tau = 2 * PI;
-constexpr Color aluminium{175, 197, 217, 255};
-constexpr Color steel{82, 111, 143, 255};
-constexpr Color graphite{30, 52, 74, 255};
-constexpr Color pearl{225, 236, 247, 255};
-constexpr Color blue{29, 100, 174, 255};
-constexpr Color copper{205, 132, 72, 255};
-constexpr Color orange{255, 104, 35, 255};
+constexpr Color aluminium{162, 180, 199, 255};
+constexpr Color steel{71, 95, 120, 255};
+constexpr Color graphite{21, 39, 55, 255};
+constexpr Color pearl{234, 240, 242, 255};
+constexpr Color blue{25, 104, 174, 255};
+constexpr Color copper{185, 134, 76, 255};
+constexpr Color orange{244, 96, 38, 255};
 
-// Keep clipping in model space, so the cut stays put when a row spins.
+// die schnittebene bleibt fest, auch wenn die schaufeln rotieren
 const char* vertexShader = R"(
 #version 330
 in vec3 vertexPosition;
@@ -42,18 +44,37 @@ in vec3 normal;
 in vec3 paint;
 uniform int cut;
 uniform vec3 eye;
+uniform float ignition;
+uniform bool inspectTurbine;
 out vec4 color;
+
+vec3 lamp(vec3 n, vec3 light, vec3 power, vec3 base) {
+    vec3 l = normalize(light);
+    float diffuse = max(dot(n,l),0.0);
+    float highlight = pow(max(dot(n,normalize(l+eye)),0.0),48.0);
+    return power * diffuse * (base + vec3(0.7,0.9,1.1) * highlight);
+}
+
 void main() {
     if (cut == 1 && position.z > 0) discard;
+    vec3 base = paint;
+    if (inspectTurbine && position.x < 1.94 && paint.r > 0.7) base = vec3(1,.40,.04);
+    if (cut == 2) {
+        color = vec4(base,1);
+        return;
+    }
     vec3 n = normalize(normal);
-    if (dot(n, eye) < 0) n = -n;
-    vec3 light = normalize(vec3(-0.45,0.87,0.33));
-    float diffuse = max(dot(n, light), 0);
-    float reflection = pow(max(dot(n,normalize(light + eye)),0), 40);
-    float rim = pow(1 - max(dot(n, eye), 0), 3);
-    vec3 shaded = paint * (0.42 + diffuse * 0.62) + reflection * 0.34
-                  + vec3(0.13,0.21,0.27) * rim;
-    color = vec4(cut == 2 ? paint : shaded, 1);
+    if (dot(n,eye) < 0) n = -n;
+    base = pow(base,vec3(2.2));
+    vec3 fill = mix(vec3(.39,.49,.63),vec3(1,.98,.91),n.y*.5+.5);
+    vec3 rgb = .46 * base * fill;
+    rgb += lamp(n,vec3(-5,6,3),vec3(.62,.58,.51),base);
+    rgb += lamp(n,vec3(3,4,-3),vec3(.35,.50,.66),base);
+    rgb += lamp(n,vec3(5,1,5),vec3(.2),base);
+    rgb += lamp(n,vec3(-3,-2,-4),vec3(.11,.11,.12),base);
+    if (position.x > .8 && position.x < 1.68 && length(position.yz) < .75)
+        rgb += ignition * vec3(.38,.08,.008);
+    color = vec4(pow(rgb,vec3(1.0/2.2)),1);
 })";
 
 Vector3 polar(float x, float r, float angle) {
@@ -70,10 +91,14 @@ struct Geometry {
         colors.insert(colors.end(), {c.r, c.g, c.b, c.a});
     }
 
-    void quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color paint) {
-        auto n = Vector3Normalize(Vector3CrossProduct(b - a, d - a));
-        vertex(a,n,paint); vertex(b,n,paint); vertex(c,n,paint);
-        vertex(a,n,paint); vertex(c,n,paint); vertex(d,n,paint);
+    void cutFace(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color paint) {
+        Vector3 n{0,0,1};
+        if (a.y != d.y) {
+            vertex(a,n,paint); vertex(b,n,paint); vertex(d,n,paint);
+        }
+        if (b.y != c.y) {
+            vertex(b,n,paint); vertex(c,n,paint); vertex(d,n,paint);
+        }
     }
 
     Mesh upload() const {
@@ -81,7 +106,7 @@ struct Geometry {
         if (positions.empty()) return mesh;
         mesh.vertexCount = int(positions.size() / 3);
         mesh.triangleCount = mesh.vertexCount / 3;
-        // raylib takes ownership of all three arrays when we unload the mesh.
+        // unloadmesh gibt die drei arrays später frei
         unsigned int bytes = unsigned(positions.size() * sizeof(float));
         mesh.vertices = static_cast<float*>(MemAlloc(bytes));
         mesh.normals = static_cast<float*>(MemAlloc(bytes));
@@ -94,62 +119,108 @@ struct Geometry {
     }
 };
 
-// A sleeve connects two circular sections. Slice edges use the same dimensions.
+// position auf der welle und die beiden radien an dieser stelle
 struct Ring { float x, inner, outer; };
+
+// zwei kreise auf der welle verbinden
+void revolve(Geometry& mesh, float x1, float r1, float x2, float r2, Color color) {
+    if ((r1 == 0 && r2 == 0) || (x1 == x2 && r1 == r2)) return;
+    for (int i = 0; i < 96; ++i) {
+        float a = tau * i / 96, b = tau * (i+1) / 96;
+        Vector3 u = Vector3Normalize(polar(r1-r2, x2-x1, a));
+        Vector3 v = Vector3Normalize(polar(r1-r2, x2-x1, b));
+        Vector3 p = polar(x1,r1,a), q = polar(x1,r1,b);
+        Vector3 s = polar(x2,r2,a), t = polar(x2,r2,b);
+        if (r1 > 0) {
+            mesh.vertex(p,u,color); mesh.vertex(q,v,color); mesh.vertex(s,u,color);
+        }
+        if (r2 > 0) {
+            mesh.vertex(s,u,color); mesh.vertex(q,v,color); mesh.vertex(t,v,color);
+        }
+    }
+}
 
 struct Assembly {
     Geometry fixed, edges, slow, fast;
+    float depth = .001f;
 
-    void sleeve(Ring a, Ring b, Color c) {
-        for (int i = 0; i < 96; ++i) {
-            float u = tau * i / 96, v = tau * (i + 1) / 96;
-            fixed.quad(polar(a.x,a.outer,u), polar(b.x,b.outer,u),
-                       polar(b.x,b.outer,v), polar(a.x,a.outer,v), c);
-            if (a.inner > 0 || b.inner > 0) {
-                fixed.quad(polar(a.x,a.inner,u), polar(b.x,b.inner,u),
-                           polar(b.x,b.inner,v), polar(a.x,a.inner,v), c);
+    // die schnittflächen zeigen die wandstärke des gehäuses
+    void shell(Color c, std::initializer_list<Ring> profile) {
+        // ein kleiner versatz trennt überlappende schnittkanten
+        depth += .0002f;
+        Ring a = *profile.begin();
+        revolve(fixed, a.x, a.inner, a.x, a.outer, c);
+        Color face = ColorIsEqual(c,pearl) ? orange : c;
+        if (ColorIsEqual(c,aluminium)) face = {101,120,143,255};
+        for (auto it = profile.begin()+1; it != profile.end(); ++it) {
+            Ring b = *it;
+            revolve(fixed, a.x,a.outer,b.x,b.outer,c);
+            revolve(fixed, b.x,b.inner,a.x,a.inner,c);
+            for (float sign : {-1.f,1.f}) {
+                edges.cutFace({a.x,sign*a.inner,depth}, {b.x,sign*b.inner,depth},
+                              {b.x,sign*b.outer,depth}, {a.x,sign*a.outer,depth}, face);
             }
-            for (Ring r : {a, b}) {
-                fixed.quad(polar(r.x,r.outer,u), polar(r.x,r.inner,u),
-                           polar(r.x,r.inner,v), polar(r.x,r.outer,v), c);
-            }
+            a = b;
         }
-        for (float sign : {-1.f, 1.f}) {
-            edges.quad({a.x,sign*a.inner,0}, {b.x,sign*b.inner,0},
-                       {b.x,sign*b.outer,0}, {a.x,sign*a.outer,0}, c);
-        }
+        revolve(fixed, a.x, a.outer, a.x, a.inner, c);
     }
 
     void band(float x, float width, float inner, float outer, Color color) {
-        sleeve({x,inner,outer}, {x+width,inner,outer}, color);
+        shell(color, {{x,inner,outer}, {x+width,inner,outer}});
     }
 };
 
-// Twist the blade about the hub. Its tip sweeps farther back than its root.
+// eine verdrehte schaufel in schichten aufbauen und um die welle wiederholen
 void bladeRow(Geometry& row, float x, float root, float tip, int count,
               float chord, float twist, Color paint) {
-    int steps = tip > 1 ? 12 : 4;
+    constexpr int edges = 14, steps = 10;
+    Vector3 points[steps+1][edges], normals[steps+1][edges];
+    for (int j = 0; j <= steps; ++j) {
+        float t = float(j) / steps;
+        float radius = root + (tip-root)*t;
+        for (int k = 0; k < edges; ++k) {
+            float theta = tau*k/edges;
+            float u = .5f * std::cos(theta);
+            float camber = .12f*(1-4*u*u) + .059f*std::sin(theta);
+            float angle = .43f*t*(t-.85f) + chord/radius * (twist*(.56f+.52f*t)*u + camber);
+            float axial = x + chord * (u*(.8f+.2f*t) + .18f*t*t);
+            points[j][k] = polar(axial, radius, angle);
+        }
+    }
+
+    // aus den nachbarpunkten ergibt sich eine glatte oberfläche
+    for (int j = 0; j <= steps; ++j) {
+        for (int k = 0; k < edges; ++k) {
+            auto along = points[std::min(j+1,steps)][k] - points[std::max(j-1,0)][k];
+            auto across = points[j][(k+1)%edges] - points[j][(k+edges-1)%edges];
+            normals[j][k] = Vector3Normalize(Vector3CrossProduct(along,across));
+        }
+    }
     for (int i = 0; i < count; ++i) {
-        auto point = [&](int level, int edge) {
-            float t = float(level) / steps;
-            float radius = root + (tip - root) * t;
-            float u = 0.5f * std::cos(tau * edge / 12);
-            float camber = 0.12f * (1 - 4*u*u) + 0.06f * std::sin(tau * edge / 12);
-            float angle = tau*i/count + 0.43f*t*(t-0.85f)
-                        + chord/radius * (twist*(0.56f + 0.52f*t)*u + camber);
-            float axial = x + chord * (u*(0.8f + 0.2f*t) + 0.18f*t*t);
-            return polar(axial, radius, angle);
+        Matrix rotation = MatrixRotateX(tau*i/count);
+        auto corner = [&](int j, int k) {
+            auto p = Vector3Transform(points[j][k], rotation);
+            auto n = Vector3Transform(normals[j][k], rotation);
+            row.vertex(p,n,paint);
         };
         for (int j = 0; j < steps; ++j) {
-            for (int k = 0; k < 12; ++k) {
-                bool leadingEdge = tip > 1 && (k == 5 || k == 6);
-                row.quad(point(j,k), point(j+1,k), point(j+1,k+1), point(j,k+1),
-                         leadingEdge ? graphite : paint);
+            for (int k = 0; k < edges; ++k) {
+                int next = (k+1)%edges;
+                corner(j,k); corner(j+1,k); corner(j+1,next);
+                corner(j,k); corner(j+1,next); corner(j,next);
             }
         }
-        for (int k = 0; k < 6; ++k) {
-            row.quad(point(steps,k), point(steps,k+1),
-                     point(steps,11-k), point(steps,12-k), paint);
+
+        // ober- und unterseite entlang der profilwölbung schließen
+        for (int j : {0,steps}) {
+            Vector3 n = Vector3Transform({0,j==0?-1.f:1.f,0},rotation);
+            auto cap = [&](int k) {
+                row.vertex(Vector3Transform(points[j][k%edges],rotation),n,paint);
+            };
+            for (int k = 0; k < edges/2; ++k) {
+                if (k > 0) { cap(k); cap(k+1); cap(edges-k); }
+                if (k+1 < edges/2) { cap(k+1); cap(edges-k-1); cap(edges-k); }
+            }
         }
     }
 }
@@ -157,208 +228,94 @@ void bladeRow(Geometry& row, float x, float root, float tip, int count,
 Assembly assemble(int station) {
     Assembly part;
     switch (station) {
-    case Inlet: // Two concentric shafts. Only shown in the full assembly.
-        part.band(-2.81f, 5.91f, 0, 0.12f, blue);
-        part.band(-1.55f, 3.8f, 0.15f, 0.21f, copper);
+    case Inlet:
+        // die beiden wellen sieht man nur in der gesamtansicht
+        part.band(-2.81f,5.91f,0,.121f,blue);
+        part.band(-1.55f,3.8f,.158f,.207f,copper);
         break;
     case Fan:
-        part.sleeve({-3.61f,1.61f,1.67f}, {-3.51f,1.59f,1.77f}, aluminium);
-        part.sleeve({-3.51f,1.59f,1.77f}, {-3.27f,1.59f,1.82f}, aluminium);
-        part.sleeve({-3.27f,1.59f,1.82f}, {-2.65f,1.59f,1.85f}, pearl);
-        part.sleeve({-2.65f,1.59f,1.85f}, {-1.65f,1.59f,1.80f}, pearl);
-        part.sleeve({-1.65f,1.59f,1.80f}, {-0.21f,1.42f,1.60f}, pearl);
-        part.sleeve({-0.21f,1.42f,1.60f}, {0.44f,1.35f,1.42f}, pearl);
-        part.band(-3.15f, 0.09f, 1.83f, 1.85f, orange);
-        part.band(-2.31f, 0.04f, 1.83f, 1.85f, steel);
-        part.band(-1.65f, 0.08f, 1.8f, 1.82f, blue);
-        part.band(0.31f, 0.13f, 1.42f, 1.47f, steel);
-        part.sleeve({-3.47f,0,0.04f}, {-3.32f,0,0.25f}, graphite);
-        part.sleeve({-3.32f,0,0.25f}, {-2.81f,0,0.41f}, graphite);
-        part.band(-3.13f, 0.06f, 0.29f, 0.34f, orange);
-        part.band(-2.81f, 1.21f, 0.13f, 0.42f, graphite);
-        bladeRow(part.slow, -2.68f, 0.41f, 1.574f, 22, 0.5f, -1.23f, aluminium);
-        bladeRow(part.fixed, -1.96f, 0.42f, 1.59f, 22, 0.31f, 0.89f, steel);
+        part.shell(aluminium, {{-3.61f,1.66f,1.66f}, {-3.56f,1.61f,1.75f},
+                               {-3.44f,1.595f,1.80f}, {-3.27f,1.595f,1.82f}});
+        part.shell(pearl, {{-3.27f,1.595f,1.82f}, {-2.65f,1.596f,1.85f},
+                           {-1.71f,1.596f,1.804f}, {-1.49f,1.576f,1.795f},
+                           {-.26f,1.433f,1.611f}, {.44f,1.352f,1.424f}});
+        part.band(-3.22f,.038f,1.818f,1.83f,graphite);
+        part.band(-3.12f,.085f,1.819f,1.842f,orange);
+        part.band(-2.29f,.047f,1.818f,1.852f,steel);
+        part.band(-3.28f,.97f,1.579f,1.6f,graphite);
+        part.band(-3.06f,.023f,1.562f,1.585f,steel);
+        part.band(-1.57f,.087f,1.779f,1.812f,blue);
+        part.band(-1.4f,.022f,1.743f,1.792f,steel);
+        part.band(.27f,.12f,1.394f,1.475f,steel);
+        part.shell(graphite, {{-3.48f,0,0}, {-3.42f,0,.155f}, {-3.27f,0,.271f},
+                              {-3.06f,0,.350f}, {-2.81f,0,.404f}});
+        part.shell(graphite, {{-2.81f,.137f,.404f}, {-1.60f,.137f,.415f}});
+        part.band(-3.13f,.052f,.282f,.349f,orange);
+        part.band(-2.98f,.034f,.331f,.385f,aluminium);
+        bladeRow(part.slow, -2.68f,.383f,1.574f,22,.50f,-1.23f,aluminium);
+        bladeRow(part.fixed,-1.96f,.414f,1.602f,22,.31f,.89f,steel);
         break;
     case Compressor:
-        part.sleeve({-1.68f,0.88f,0.91f}, {-1.31f,0.90f,1.01f}, blue);
-        part.sleeve({-1.31f,0.90f,1.01f}, {0.70f,0.73f,0.81f}, aluminium);
-        part.sleeve({-1.60f,0.22f,0.42f}, {0.70f,0.22f,0.50f}, steel);
+        part.shell(blue, {{-1.68f,.88f,.905f}, {-1.55f,.884f,.985f},
+                          {-1.37f,.885f,1.012f}, {-1.31f,.886f,1.012f}});
+        part.shell(aluminium, {{-1.31f,.901f,1.01f}, {.707f,.73f,.81f}});
+        part.shell(steel, {{-1.60f,.226f,.42f}, {.70f,.226f,.497f}});
         for (int i = 0; i < 7; ++i) {
-            float x = -1.31f + i*0.286f, r = 0.876f - i*0.024f;
-            part.band(x, 0.15f, 0.42f, 0.53f, blue);
-            part.band(x+0.16f, 0.08f, 0.43f, 0.52f, aluminium);
-            part.band(x, 0.04f, r+0.12f, r+0.16f, steel);
-            bladeRow(part.fast, x+0.07f, 0.52f, r, 30, 0.14f, -1.04f, aluminium);
-            bladeRow(part.fixed, x+0.215f, 0.51f, r+0.01f, 30, 0.075f, 0.9f, steel);
+            // der luftkanal wird von stufe zu stufe enger
+            float x = -1.31f + i*.286f, r = .876f - i*.024f;
+            part.band(x,.152f,.40f,.532f,blue);
+            part.band(x+.157f,.064f,.415f,.502f,aluminium);
+            part.band(x,.04f,r+.085f,r+.157f,aluminium);
+            bladeRow(part.fast, x+.07f,.515f,r,30,.138f,-1.04f,aluminium);
+            bladeRow(part.fixed,x+.215f,.53f,r+.015f,30,.075f,.90f,steel);
         }
         break;
     case Combustor:
-        part.sleeve({0.7f,0.72f,0.81f}, {1.04f,0.81f,0.90f}, steel);
-        part.sleeve({1.04f,0.81f,0.9f}, {1.69f,0.76f,0.82f}, steel);
-        part.sleeve({0.70f,0.22f,0.50f}, {1.69f,0.22f,0.46f}, graphite);
-        part.sleeve({0.83f,0.64f,0.71f}, {1.05f,0.72f,0.77f}, copper);
-        part.sleeve({1.05f,0.72f,0.77f}, {1.64f,0.66f,0.70f}, copper);
-        part.sleeve({0.83f,0.5f,0.6f}, {1.64f,0.46f,0.51f}, copper);
+        part.shell(steel, {{.707f,.723f,.818f}, {1.04f,.807f,.902f}, {1.69f,.758f,.815f}});
+        part.shell(graphite, {{.70f,.226f,.484f}, {1.69f,.226f,.42f}});
+        part.shell(copper, {{.768f,.61f,.61f}, {.87f,.61f,.724f}, {1.05f,.705f,.768f}, {1.64f,.659f,.703f}});
+        part.shell(copper, {{.768f,.61f,.61f}, {.87f,.51f,.61f}, {.9f,.505f,.55f},
+                            {1.07f,.475f,.536f}, {1.62f,.46f,.50f}});
         for (int i = 0; i < 5; ++i)
-            part.band(0.94f+i*0.135f, 0.04f, 0.714f-i*0.01f, 0.765f-i*0.01f, orange);
+            part.band(.941f+i*.133f,.045f,.713f-i*.013f,.757f-i*.013f,orange);
+        part.band(.704f,.058f,.723f,.854f,graphite);
         break;
     case Turbine:
-        part.sleeve({1.69f,0.73f,0.82f}, {3.10f,0.98f,1.055f}, steel);
+        part.shell(steel, {{1.69f,.733f,.816f}, {3.10f,.986f,1.055f}});
         for (int i = 0; i < 5; ++i) {
-            float x = 1.69f + i*0.282f, r = 0.716f + i*0.05f;
-            part.band(x, 0.281f, i<2 ? 0.22f : 0.13f, 0.49f, steel);
-            part.band(x+0.02f, 0.034f, 0.49f, 0.51f, orange);
-            part.band(x, 0.04f, r+0.10f, r+0.13f, aluminium);
-            bladeRow(i<2 ? part.fast : part.slow, x+0.12f, 0.48f, r, 27,
-                     0.17f, 0.99f, i<2 ? copper : aluminium);
-            bladeRow(part.fixed, x+0.235f, 0.49f, r+0.05f, 24, 0.08f, -0.8f, steel);
+            float x = 1.69f+i*.282f, r = .719f+i*.05f;
+            part.band(x,.281f,i<2 ? .226f : .137f,.484f,steel);
+            part.band(x+.02f,.034f,.445f,.505f,orange);
+            part.band(x+.006f,.043f,r+.057f,r+.122f,aluminium);
+            bladeRow(i<2 ? part.fast : part.slow, x+.122f,.468f,r,27,
+                     .175f,.99f,i<2 ? copper : aluminium);
+            bladeRow(part.fixed,x+.225f,.50f,r+.067f,24,.083f,-.8f,steel);
         }
         break;
     case Nozzle:
-        part.sleeve({3.1f,0.98f,1.055f}, {3.79f,0.81f,0.85f}, steel);
-        part.band(3.14f, 0.06f, 1.04f, 1.07f, graphite);
-        part.sleeve({3.1f,0,0.49f}, {3.6f,0,0.36f}, graphite);
-        part.sleeve({3.6f,0,0.36f}, {4.12f,0,0.001f}, graphite);
-        bladeRow(part.fixed, 3.24f, 0.48f, 0.93f, 6, 0.16f, 0.3f, aluminium);
+        part.shell(steel, {{3.10f,.975f,1.05f}, {3.23f,.944f,1.035f}, {3.793f,.807f,.855f}});
+        part.band(3.14f,.056f,.939f,1.06f,graphite);
+        part.band(3.256f,.07f,.946f,1.037f,aluminium);
+        part.shell(graphite, {{3.10f,0,.483f}, {3.36f,0,.452f}, {3.65f,0,.35f}, {4.12f,0,0}});
+        bladeRow(part.fixed,3.24f,.434f,.946f,6,.16f,.3f,aluminium);
         break;
     }
     return part;
 }
 
-constexpr std::array<float, StationCount> stationX{-3.61f, -1.68f, 0.70f, 1.69f, 3.10f, 4.12f};
-constexpr Ring core[] = {
-    {-4.18f,.08f,.91f}, {-3.61f,.08f,.89f}, {-3.47f,.10f,.89f}, {-3.22f,.31f,.89f},
-    {-2.81f,.42f,.89f}, {-1.68f,.44f,.89f}, {-1.42f,.47f,.86f}, {-1.26f,.55f,.86f},
-    {.70f,.55f,.71f}, {.88f,.57f,.65f}, {1.04f,.55f,.70f}, {1.58f,.51f,.65f},
-    {1.74f,.51f,.715f}, {2.4f,.51f,.835f}, {3.1f,.51f,.962f}, {3.63f,.37f,.84f},
-    {3.79f,.27f,.80f}, {4.12f,.025f,.78f}, {4.47f,.025f,.77f}
-};
-constexpr Ring bypass[] = {
-    {-4.18f,.91f,1.65f}, {-3.61f,.89f,1.57f}, {-1.79f,.89f,1.57f},
-    {-1.66f,.97f,1.57f}, {-1.43f,1.047f,1.55f}, {-.65f,1.0f,1.45f},
-    {.44f,.896f,1.33f}, {.67f,.891f,1.31f}, {4.8f,1.16f,1.57f}
-};
-
-float radiusAt(float x, float lane, bool outer) {
-    auto path = outer ? bypass : core;
-    int count = outer ? int(std::size(bypass)) : int(std::size(core));
-    int i = 1;
-    while (i < count-1 && path[i].x < x) ++i;
-    auto a = path[i-1], b = path[i];
-    float t = std::clamp((x-a.x)/(b.x-a.x), 0.f, 1.f);
-    return Lerp(Lerp(a.inner,a.outer,lane), Lerp(b.inner,b.outer,lane), t);
-}
-
-// Interpolation only describes the space between stations. There is no CFD grid.
-double valueAt(const Profile& air, Mode mode, float x, bool outer) {
-    double left = air[Inlet].kelvin;
-    if (mode == Mode::Pressure) left = air[Inlet].bar;
-    for (int i = Fan; i < StationCount; ++i) {
-        double right = mode == Mode::Temperature ? air[i].kelvin : air[i].bar;
-        float start = i == Fan ? -3.03f : stationX[i-1];
-        float end = i == Fan ? -2.22f : stationX[i];
-        if (x <= end) {
-            double t = std::clamp((x-start)/(end-start), 0.f, 1.f);
-            if (mode == Mode::Pressure) return left * std::pow(right/left, t);
-            if (i != Compressor) t = t*t*(3 - 2*t);
-            return left + t*(right-left);
-        }
-        if (outer) return right;
-        left = right;
-    }
-    return left;
-}
-
-void drawField(const Profile& air, const View& view) {
-    rlBegin(RL_QUADS);
-    for (bool outer : {false,true}) {
-        if (outer && !view.cut) break;
-        float end = outer ? 0.67f : 4.47f;
-        for (float x = -4.18f; x < end; x += 0.03f) {
-            Color paint = fieldColor(view.mode, valueAt(air,view.mode,x,outer));
-            if (view.cut) {
-                for (float side : {1.f,-1.f}) {
-                    rlColor4ub(paint.r,paint.g,paint.b,255);
-                    rlVertex3f(x, side*radiusAt(x,0,outer), 0.018f);
-                    rlVertex3f(x, side*radiusAt(x,1,outer), 0.018f);
-                    rlVertex3f(x+.03f, side*radiusAt(x+.03f,1,outer), 0.018f);
-                    rlVertex3f(x+.03f, side*radiusAt(x+.03f,0,outer), 0.018f);
-                }
-            } else {
-                float a = radiusAt(x,1,false), b = radiusAt(x+.03f,1,false);
-                for (int i = 0; i < 64; ++i) {
-                    float u = tau*i/64, v = tau*(i+1)/64;
-                    float light = .81f + .19f*std::cos(u-.81f);
-                    rlColor4ub(paint.r*light, paint.g*light, paint.b*light, 255);
-                    for (auto p : {polar(x,a,u), polar(x,a,v), polar(x+.03f,b,v), polar(x+.03f,b,u)})
-                        rlVertex3f(p.x,p.y,p.z);
-                }
-            }
-        }
-    }
-    rlEnd();
-}
-
 void drawFlame(float heat) {
-    Color flame = ColorLerp({68,32,12,255}, {255,186,63,255},heat);
+    Color color = ColorLerp({101,41,9,255}, {255,175,53,255},heat);
     for (float side : {1.f,-1.f}) {
-        Vector3 start{.88f,side*.62f,.005f};
-        Vector3 upper{1.08f,side*.69f,.005f};
-        Vector3 lower{1.08f,side*.55f,.005f};
-        Vector3 end{1.65f,side*.59f,.005f};
-        DrawTriangle3D(start,upper,lower,flame);
-        DrawTriangle3D(upper,end,lower,flame);
+        Vector3 start{.87f,side*.578f,.006f};
+        Vector3 upper{1.06f,side*.676f,.006f};
+        Vector3 lower{1.05f,side*.551f,.006f};
+        Vector3 endTop{1.61f,side*.632f,.006f};
+        Vector3 endBottom{1.61f,side*.527f,.006f};
+        DrawTriangle3D(start,upper,lower,color);
+        DrawTriangle3D(upper,endTop,lower,color);
+        DrawTriangle3D(lower,endTop,endBottom,color);
     }
 }
-
-void drawAir(const Engine& engine, const View& view) {
-    if (engine.spool == 0) return;
-    bool field = view.mode != Mode::Airflow;
-    if (field && !view.cut) return;
-    for (int i = 0; i < 200 + (field ? 0 : view.dust); ++i) {
-        bool outer = i % 4 != 0;
-        bool dust = i >= 200;
-        float lane = 0.1f + 0.8f * std::fmod(i * .618034f, 1.f);
-        float angle = view.cut ? ((i/4)%2 ? 0.f : PI) : i * 2.4f;
-        float u = std::fmod(engine.streamTime * (outer ? .294 : .248) + i*.75487766, 1.);
-        float x = -5.3f + u*10.6f;
-        auto at = [&](float pos) {
-            float radius = radiusAt(pos,lane,outer);
-            if (pos < -3.61f) radius *= 1 + .14f * (-pos-3.61f);
-            Vector3 p = polar(pos,radius,angle);
-            if (view.cut) p.z += 0.04f;
-            return p;
-        };
-        Color color{74,208,255,255};
-        if (!outer && x > 0.88f && engine.heat > 0.1) color = orange;
-        if (dust) color = {233,184,113,255};
-        if (field) color = WHITE;
-        float length = dust ? .05f : (outer ? .42f : .23f);
-        float alpha = float(std::min(1.0,engine.speed()*4));
-        if (field) alpha *= 0.52f;
-        for (int j = 0; j < 5; ++j) {
-            DrawLine3D(at(x + j*length/5),at(x + (j+1)*length/5),Fade(color,alpha*(j+1)/5));
-        }
-    }
-}
-} // namespace
-
-Color fieldColor(Mode mode, double value) {
-    constexpr unsigned int heat[] = {0x172b90ff,0x0074d0ff,0x00c5e1ff,0x89ebd0ff,
-                                     0xfff27dff,0xff9c31ff,0xea411aff,0xaf041aff};
-    constexpr unsigned int pressure[] = {0x342065ff,0x354cb4ff,0x086dc1ff,0x0a95baff,
-                                         0x0eb99fff,0x70cf74ff,0xc9dd46ff,0xffe556ff};
-    bool temp = mode == Mode::Temperature;
-    auto palette = temp ? heat : pressure;
-    double level = std::clamp(temp ? (value-200)/200 : value/4, 0., 7.);
-    int i = std::min(int(level), 6);
-    return ColorLerp(GetColor(palette[i]), GetColor(palette[i+1]), float(level-i));
-}
-
-Vector3 probePosition(int station, bool cut) {
-    float x = stationX[station];
-    float r = radiusAt(x, cut ? 0.5f : 1.0f, false);
-    return {x, station%2 ? -r : r, 0.03f};
 }
 
 Turbofan::Turbofan() {
@@ -377,33 +334,39 @@ Turbofan::~Turbofan() {
         }
     }
     UnloadMaterial(metal);
+    unloadFlow();
 }
 
 void Turbofan::draw(const Engine& engine, const View& view, const Camera3D& camera) const {
     rlDisableBackfaceCulling();
     Vector3 eye = Vector3Normalize(camera.position - camera.target);
     SetShaderValue(metal.shader,GetShaderLocation(metal.shader,"eye"),&eye,SHADER_UNIFORM_VEC3);
+    float heat = engine.running && view.mode == Mode::Airflow ? float(engine.heat) : 0;
+    int highlight = view.part == Turbine;
+    SetShaderValue(metal.shader,GetShaderLocation(metal.shader,"ignition"),&heat,SHADER_UNIFORM_FLOAT);
+    SetShaderValue(metal.shader,GetShaderLocation(metal.shader,"inspectTurbine"),&highlight,SHADER_UNIFORM_INT);
     int cut = view.cut ? 1 : 0;
-    int edge = 2;
     int loc = GetShaderLocation(metal.shader,"cut");
     if (view.mode == Mode::Airflow || view.cut) {
-        for (int i = 0; i < StationCount; ++i) {
-            if (view.part != Inlet && view.part != i) continue;
+        int first = view.part;
+        int last = view.part == Inlet ? Nozzle : view.part;
+        SetShaderValue(metal.shader,loc,&cut,SHADER_UNIFORM_INT);
+        for (int i = first; i <= last; ++i) {
             const Part& part = parts[i];
-            SetShaderValue(metal.shader,loc,&cut,SHADER_UNIFORM_INT);
             DrawMesh(part.fixed,metal,MatrixIdentity());
             if (part.slow.vertexCount) DrawMesh(part.slow,metal,MatrixRotateX(float(engine.lowAngle)));
             if (part.fast.vertexCount) DrawMesh(part.fast,metal,MatrixRotateX(float(engine.highAngle)));
-            if (view.cut) {
-                SetShaderValue(metal.shader,loc,&edge,SHADER_UNIFORM_INT);
-                DrawMesh(part.edges,metal,MatrixIdentity());
-            }
+        }
+        if (view.cut) {
+            int edge = 2;
+            SetShaderValue(metal.shader,loc,&edge,SHADER_UNIFORM_INT);
+            for (int i = first; i <= last; ++i)
+                DrawMesh(parts[i].edges,metal,MatrixIdentity());
         }
     }
-    if (view.mode != Mode::Airflow) drawField(engine.readings(),view);
-    else if (view.cut && (view.part==Combustor || view.part==Inlet))
-        drawFlame(engine.running ? float(engine.heat) : 0);
-    if (view.part == Inlet) drawAir(engine,view);
+    if (view.cut && view.mode==Mode::Airflow && (view.part==Combustor || view.part==Inlet))
+        drawFlame(heat);
+    if (view.part == Inlet) drawFlow(engine, view);
     rlDrawRenderBatchActive();
     rlEnableBackfaceCulling();
 }

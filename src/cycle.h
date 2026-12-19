@@ -12,7 +12,7 @@ using Profile = std::array<Reading, StationCount>;
 
 Profile designPoint();
 
-// All factors are fractions. Speeds are slowed down for viewing.
+// die wellen drehen sich zur ansicht langsamer
 struct Engine {
     bool running = false;
     double spool = 0;

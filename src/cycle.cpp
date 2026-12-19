@@ -20,14 +20,14 @@ Profile designPoint() {
     Reading compressor = compress(fan, 25.0 / 1.45);
     Reading combustor{1550, compressor.bar * 0.96};
 
-    // One kg through the core drives the compressor and nine kg of bypass air.
-    // Constant specific heat cancels from the shaft work balance.
+    // auf 1 kg kernluft kommen 9 kg im nebenstrom
+    // bei konstantem cp kürzt sich die wärmekapazität heraus
     double drop = (compressor.kelvin - inlet.kelvin) +
                   bypassRatio * (fan.kelvin - inlet.kelvin);
     double ratio = std::pow(1 - drop / (efficiency * combustor.kelvin), 3.5);
     Reading turbine{combustor.kelvin - drop, combustor.bar * ratio};
 
-    // The ideal nozzle preserves total temperature and total pressure.
+    // in der idealen düse bleiben die totalwerte gleich
     return {inlet, fan, compressor, combustor, turbine, turbine};
 }
 
@@ -56,7 +56,7 @@ Profile Engine::readings() const {
     static const Profile full = designPoint();
     Profile result{};
     for (int i = 0; i < StationCount; ++i) {
-        // Before ignition, air downstream is only heated by compression.
+        // vor der zündung erwärmt nur die verdichtung die luft
         double cold = full[std::min(i, int(Compressor))].kelvin;
         result[i].kelvin = full[Inlet].kelvin + (cold - full[Inlet].kelvin) * speed()
                            + (full[i].kelvin - cold) * heat;
